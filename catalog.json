@@ -154,6 +154,37 @@
       "description": "Common Lisp implementations, ASDF systems, dependencies, testing, and validation guidance."
     },
     {
+      "id": "kotlin",
+      "kind": "lane",
+      "path": "src/engineering_core/lanes/engineering-kotlin.md",
+      "load_when": [
+        "Kotlin implementation",
+        "Gradle build",
+        "Kotlin/JVM library, CLI, or service",
+        "Android app (with kotlin-android)"
+      ],
+      "category": "language-lane",
+      "file": "engineering-kotlin.md",
+      "description": "Kotlin and Gradle tooling: wrapper and dependency verification, locking, caches and build outputs, JVM tests, ktlint, and file budgets."
+    },
+    {
+      "id": "kotlin-android",
+      "kind": "addendum",
+      "path": "src/engineering_core/lanes/engineering-kotlin.android.md",
+      "requires": [
+        "kotlin"
+      ],
+      "load_when": [
+        "Android app or library",
+        "Jetpack Compose UI",
+        "Android SDK levels or AGP",
+        "APK signing, R8, baseline profiles, or permissions"
+      ],
+      "category": "lane-addendum",
+      "file": "engineering-kotlin.android.md",
+      "description": "Conditional Android addendum: SDK policy, AGP, Jetpack Compose, Robolectric UI and screenshot tests, R8, baseline profiles, signing-key custody, reproducible APKs, and the permissions review."
+    },
+    {
       "id": "rust-build-graph",
       "kind": "addendum",
       "path": "src/engineering_core/lanes/engineering-rust.build-graph.md",

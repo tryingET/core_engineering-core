@@ -97,6 +97,9 @@
       "ec-lane-elixir-justfile",
       "ec-lane-go",
       "ec-lane-go-justfile",
+      "ec-lane-kotlin",
+      "ec-lane-kotlin-android",
+      "ec-lane-kotlin-justfile",
       "ec-lane-pi-ts",
       "ec-lane-pi-ts-justfile",
       "ec-lane-pi-ts-ts-quality",
@@ -128,6 +131,32 @@
       "ec-discipline-validation",
       "ec-lane-go",
       "ec-lane-go-justfile"
+    ],
+    "ec-kotlin": [
+      "ec-discipline-dependency-governance",
+      "ec-discipline-documentation",
+      "ec-discipline-security-privacy",
+      "ec-discipline-testing",
+      "ec-discipline-validation",
+      "ec-lane-kotlin"
+    ],
+    "ec-kotlin-android": [
+      "ec-discipline-dependency-governance",
+      "ec-discipline-documentation",
+      "ec-discipline-security-privacy",
+      "ec-discipline-testing",
+      "ec-discipline-validation",
+      "ec-lane-kotlin",
+      "ec-lane-kotlin-android"
+    ],
+    "ec-kotlin-justfile": [
+      "ec-discipline-dependency-governance",
+      "ec-discipline-documentation",
+      "ec-discipline-security-privacy",
+      "ec-discipline-testing",
+      "ec-discipline-validation",
+      "ec-lane-kotlin",
+      "ec-lane-kotlin-justfile"
     ],
     "ec-pi-ts": [
       "ec-discipline-dependency-governance",

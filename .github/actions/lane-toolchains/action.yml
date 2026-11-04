@@ -2,7 +2,7 @@ name: Lane toolchains
 description: >-
   Installs the toolchains scripts/lane-conformance.py --all needs, at the versions the lane docs pin
   (tests/test_lane_ts_configs.py fails if they drift). Tools a lane pins in its own **Tool install**
-  block (cargo-deny, golangci-lint, cmake/ninja/clang wheels, just) are installed by the harness
+  block (cargo-deny, golangci-lint, cmake/ninja/clang wheels, just) and the kotlin lane's Gradle wrapper are installed by the harness
   itself and cached here.
 runs:
   using: composite
@@ -14,6 +14,10 @@ runs:
       with:
         go-version: "1.27.1"
         cache: false
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: "21"
     - uses: erlef/setup-beam@v1
       with:
         otp-version: "29.0.5"

@@ -211,12 +211,14 @@ class LaneConformanceReleaseWiringFeature(unittest.TestCase):
         go = re.search(r"^toolchain go(\S+)$", block("engineering-go.md", "go.mod"), re.M).group(1)
         versions = dict(line.split() for line in block("engineering-elixir.md", ".tool-versions").splitlines() if line.strip())
         sbcl = re.search(r"'SBCL (\S+)'", block("engineering-common-lisp.md", "Quality gates")).group(1)
+        jdk = re.search(r"jvmToolchain\((\d+)\)", block("engineering-kotlin.md", "build.gradle.kts")).group(1)
         # Then CI installs exactly what the lanes pin
         self.assertIn(f'bun-version: "{bun}"', action)
         self.assertIn(f'go-version: "{go}"', action)
         self.assertIn(f'otp-version: "{versions["erlang"]}"', action)
         self.assertIn(f'elixir-version: "{versions["elixir"].split("-otp-")[0]}"', action)
         self.assertIn(f"sbcl-{sbcl}-x86-64-linux-binary.tar.bz2", action)
+        self.assertIn(f'java-version: "{jdk}"', action)
 
 
 if __name__ == "__main__":

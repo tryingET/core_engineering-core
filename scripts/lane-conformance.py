@@ -200,6 +200,9 @@ class Lane:
     install: Callable[[Lane, Path], subprocess.CompletedProcess[str]] | None = None
     refresh_lock: Callable[[Lane], None] | None = None
     clean: re.Pattern[str] | None = None
+    # Extra gate environment (e.g. an isolated tool home), and cleanup run after the last gate.
+    env: Callable[[], dict[str, str]] | None = None
+    teardown: Callable[[Path, dict[str, str]], None] | None = None
 
     def gates_for(self, doc_text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
         return self.gates(doc_text) if callable(self.gates) else self.gates
@@ -277,9 +280,12 @@ def run_lane(lane: Lane, *, doc_text: str | None = None, keep: bool = False) -> 
     doc_text = doc_text if doc_text is not None else lane.doc.read_text(encoding="utf-8")
     report = Report(lane.lane_id)
     work = Path(tempfile.mkdtemp(prefix=f"lane-conformance-{lane.lane_id}-"))
+    env: dict[str, str] | None = None
     try:
         lane.prepare(lane, work, doc_text)
         env, tool_install = install_tools(lane, work, doc_text)
+        if lane.env is not None:
+            env.update(lane.env())
         if tool_install is not None and tool_install.returncode != 0:
             report.passes.append(Result(
                 "pinned tools install from the lane's **Tool install:** block",
@@ -325,6 +331,8 @@ def run_lane(lane: Lane, *, doc_text: str | None = None, keep: bool = False) -> 
                 ))
         return report
     finally:
+        if lane.teardown is not None and env is not None:
+            lane.teardown(work, env)
         if keep:
             print(f"kept work dir: {work}", file=sys.stderr)
         else:
@@ -394,6 +402,84 @@ def refresh_elixir_lock(lane: Lane) -> None:
     print(f"updated {(lane.fixture / 'mix.lock').relative_to(ROOT)}")
 
 
+KOTLIN_BLOCKS = (
+    "settings.gradle.kts", "build.gradle.kts", "gradle.properties", "gradle/libs.versions.toml",
+    "gradle/wrapper/gradle-wrapper.properties", ".editorconfig", "scripts/check-budgets.sh",
+)
+# Generated, not written in the doc: the wrapper scripts and the lock state the gates enforce.
+KOTLIN_WRAPPER = ("gradlew", "gradle/wrapper/gradle-wrapper.jar")
+KOTLIN_LOCKS = ("gradle.lockfile", "gradle/verification-metadata.xml")
+
+
+def kotlin_env() -> dict[str, str]:
+    """An isolated Gradle home (a user-level gradle.properties or init script must not reach the
+    gates), and JVM temp files under TMPDIR: java.io.tmpdir ignores TMPDIR and defaults to /tmp."""
+    home = os.environ.get("ENGINEERING_CORE_GRADLE_USER_HOME") or str(tool_cache_root() / "gradle-home")
+    # Relocated outputs, as on the workstation, so the settings hook that moves them is exercised.
+    build_root = tempfile.mkdtemp(prefix="lane-conformance-kotlin-build-")
+    return {
+        "GRADLE_USER_HOME": home,
+        "GRADLE_BUILD_ROOT": build_root,
+        "JAVA_TOOL_OPTIONS": f"-Djava.io.tmpdir={tempfile.gettempdir()}",
+    }
+
+
+def copy_fixture_files(lane: Lane, work: Path, names: tuple[str, ...], subdir: str) -> None:
+    for name in names:
+        (work / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(lane.fixture / subdir / Path(name).name, work / name)
+    (work / "gradlew").chmod(0o755)
+
+
+def prepare_kotlin(lane: Lane, work: Path, doc_text: str) -> None:
+    write_labeled_files(doc_text, work, KOTLIN_BLOCKS)
+    copy_fixture_files(lane, work, KOTLIN_WRAPPER, "wrapper")
+    copy_fixture_files(lane, work, KOTLIN_LOCKS, "locks")
+
+
+def refresh_kotlin_lock(lane: Lane) -> None:
+    """Regenerate the wrapper for the pinned Gradle, then the lock state and verification metadata."""
+    with tempfile.TemporaryDirectory(prefix="lane-conformance-kotlin-lock-") as tmp:
+        work = Path(tmp)
+        doc_text = lane.doc.read_text(encoding="utf-8")
+        write_labeled_files(doc_text, work, KOTLIN_BLOCKS)
+        copy_fixture_files(lane, work, KOTLIN_WRAPPER, "wrapper")
+        shutil.copytree(lane.fixture / "pass", work, dirs_exist_ok=True)
+        env = {**os.environ, **kotlin_env()}
+        props = (work / "gradle/wrapper/gradle-wrapper.properties").read_text(encoding="utf-8")
+        version = re.search(r"gradle-(\S+?)-bin\.zip", props).group(1)
+        checksum = re.search(r"^distributionSha256Sum=(\S+)$", props, re.M).group(1)
+        steps = (
+            # Twice: the first run writes the jar of the Gradle that runs it, the second the pinned one's.
+            ["./gradlew", "--quiet", "wrapper", "--gradle-version", version, "--gradle-distribution-sha256-sum", checksum],
+            ["./gradlew", "--quiet", "wrapper", "--gradle-version", version, "--gradle-distribution-sha256-sum", checksum],
+            ["./gradlew", "--quiet", "--write-locks", "--write-verification-metadata", "sha256", "resolveAll", "build"],
+        )
+        try:
+            for step in steps:
+                # No lock state exists yet for what is being written, so verification can't run first.
+                (work / "gradle/verification-metadata.xml").unlink(missing_ok=True) if step[2] == "wrapper" else None
+                proc = run(step, work, env)
+                if proc.returncode != 0:
+                    raise SystemExit(proc.stdout + proc.stderr)
+                # `wrapper` rewrites the properties (and drops comments); the doc's block stays the truth.
+                (work / "gradle/wrapper/gradle-wrapper.properties").write_text(props, encoding="utf-8")
+        finally:
+            stop_gradle(work, env)
+        for name in KOTLIN_LOCKS:
+            shutil.copy(work / name, lane.fixture / "locks" / Path(name).name)
+        for name in KOTLIN_WRAPPER:
+            shutil.copy(work / name, lane.fixture / "wrapper" / Path(name).name)
+    print(f"updated {(lane.fixture / 'locks').relative_to(ROOT)} and {(lane.fixture / 'wrapper').relative_to(ROOT)}")
+
+
+def stop_gradle(work: Path, env: dict[str, str]) -> None:
+    if (work / "gradlew").exists():
+        run(["./gradlew", "--stop"], work, env)
+    if env.get("GRADLE_BUILD_ROOT", "").startswith(tempfile.gettempdir()):
+        shutil.rmtree(env["GRADLE_BUILD_ROOT"], ignore_errors=True)
+
+
 def elixir_gates(doc_text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     # `docker build --check` lints the Dockerfile and resolves its base-image tags.
     return (*quality_gates(doc_text), docker_gate("elixir", "bin/my_app eval 'IO.puts(:release_ok)'"))
@@ -461,6 +547,19 @@ LANES: dict[str, Lane] = {
         gates=quality_gates,
         probe_suffix=".go",
         probe_dir="calc",
+    ),
+    "kotlin": Lane(
+        lane_id="kotlin",
+        doc=LANES_DIR / "engineering-kotlin.md",
+        fixture=FIXTURES / "kotlin",
+        tools=("java",),
+        prepare=prepare_kotlin,
+        refresh_lock=refresh_kotlin_lock,
+        gates=quality_gates,
+        probe_suffix=".kt",
+        probe_dir="src/main/kotlin/calc",
+        env=kotlin_env,
+        teardown=stop_gradle,
     ),
     "py": Lane(
         lane_id="py",

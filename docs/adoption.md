@@ -41,6 +41,8 @@ Choose the smallest truthful upstream set:
 
 Do not load every lane or every discipline by default.
 
+Kotlin repositories select `kotlin` explicitly, and Android repositories `kotlin` plus `kotlin-android`: a Gradle build file says nothing certain about the language (Java builds use the Kotlin DSL too), so inference doesn't guess the lane from `settings.gradle.kts`.
+
 Common Lisp repositories should select `common-lisp` explicitly in `policy/engineering-lane.json` or local guidance. ASDF system files are project-named `*.asd` files, so bounded repository inference does not guess this lane from an unbounded wildcard search.
 
 ## Safe initialization

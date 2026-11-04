@@ -57,7 +57,7 @@ Evidence anchors: [v0.11.0 release record](../releases/2026-09-26-v0.11.0-local-
 - Explicit-population capability observation without consumer command execution.
 - Provider-neutral advice validation, owner receipts and dispositions, work packets, and evidence reconciliation with explicit authority ceilings.
 - Reproducible release-lineage, self-check, package, and platform validation contracts.
-- Executable lane conformance: every lane's documented config blocks and Quality gates run with pinned tools against a fixture and must-fail probes at every release, so shipped lane guidance is proven to work, not only written down.
+- Executable lane conformance: every lane's documented config blocks and Quality gates run with pinned tools against a fixture and must-fail probes at every release, so shipped lane guidance is proven to work, not only written down. The `kotlin-android` addendum's blocks were proven once on a sample app (AK8300) and are not yet run per release, because that needs an Android SDK on every release machine.
 
 ### Current authority posture
 

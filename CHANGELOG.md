@@ -7,6 +7,13 @@ type: "release-history"
 
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `kotlin` lane (`engineering-kotlin.md`, with its Justfile addendum) and the conditional `kotlin-android` addendum, the first Android/Jetpack Compose guidance (AK8300). The lane pins JDK 21, Gradle 9.7.1, Kotlin 2.4.21, JUnit 6.1.3 and ktlint 1.8.0. Its supply-chain rules: a checksum-pinned wrapper, SHA-256 dependency verification forced on every gate with `--dependency-verification strict`, strict locking of project configurations, and a review rule that records dep-viz as `not covered (Gradle)`, never clean. Caches and build outputs go to `/data` through heavy-job, and `java.io.tmpdir` follows `TMPDIR`. It adds a file-budget gate, and `scripts/lane-conformance.py kotlin` proves the gates on a fixture with ten must-fail probes. The addendum pins AGP 9.4.1, the Compose BOM 2026.09.00, Robolectric 4.17 (offline, its Android jar locked and verified through Gradle) and Roborazzi 1.76.0. It also covers SDK-level policy, R8, baseline profiles, signing outside Gradle with a committed certificate digest, reproducible unsigned APKs, and a permissions gate on the built APK. It was proven once on a sample Compose app and is not yet in per-release conformance.
+- `dependency-governance` discipline: a **Scanner coverage** rule. A scan is evidence only for the ecosystems it reads, and an uncovered ecosystem is recorded as `not covered`, never `clean`.
+
 ## [0.12.2] - 2026-09-27
 
 ### Added

@@ -49,6 +49,14 @@ A release-age quarantine (uv `exclude-newer`, Bun `minimumReleaseAge`, npm `min-
 - An exemption covers only your package. If your fresh release requires a fresh third-party release, that dependency still waits out the quarantine, and the install fails loudly until it clears.
 - Declare the quarantine and its exemptions where the lockfile sees them (project config, not only a user-level file), or the lock depends on the machine that wrote it.
 
+## Scanner coverage
+
+A dependency scanner is evidence only for the ecosystems it reads. A scan that finds no manifest it understands reports nothing, and nothing looks the same as clean.
+
+- Before citing a scan, check that its documented surfaces include every ecosystem in the change (for example, a scanner that reads npm, Go, Python, Rust and Clojure says nothing about Gradle, CocoaPods or a vendored binary).
+- Record each uncovered ecosystem as `not covered` in the review evidence, with the review that stood in for the scan (the lockfile and checksum-metadata diff, read by a person). Never record it as `clean` or `no findings`.
+- The lane for an uncovered ecosystem names the stand-in review; the discipline only requires that the gap is stated.
+
 ## Failure modes
 
 - dependency added for one helper function
@@ -59,3 +67,4 @@ A release-age quarantine (uv `exclude-newer`, Bun `minimumReleaseAge`, npm `min-
 - abandoned package becomes critical path
 - a quarantine exemption keyed to a local project name lets someone else's same-named registry package through
 - a local project shares its distribution name with an unrelated registry package (dependency confusion)
+- a scanner that does not read an ecosystem returns no findings, and the review records the change as clean

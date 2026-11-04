@@ -37,6 +37,8 @@ class CliTests(unittest.TestCase):
         self.assertEqual(output.splitlines(), list(LANES))
         self.assertIn("ts", output)
         self.assertIn("common-lisp", output.splitlines())
+        self.assertIn("kotlin", output.splitlines())
+        self.assertIn("kotlin-android", output.splitlines())
 
     def test_list_disciplines(self) -> None:
         output = self.run_cli("list-disciplines")
@@ -74,6 +76,15 @@ class CliTests(unittest.TestCase):
         self.assertIn("redefining a macro does not rewrite functions", output)
         self.assertIn("prefer `defclass`", output)
         self.assertIn("The Art of the Metaobject Protocol", output)
+
+    def test_show_kotlin_and_android_addendum(self) -> None:
+        output = self.run_cli("show", "kotlin", "--repo-root", str(REPO_ROOT), "--prefer-repo")
+        self.assertIn("Kotlin lane", output)
+        self.assertIn("--dependency-verification strict", output)
+        self.assertIn("dep-viz: not covered (Gradle)", output)
+        output = self.run_cli("show", "kotlin-android", "--repo-root", str(REPO_ROOT), "--prefer-repo")
+        self.assertIn("Android and Jetpack Compose addendum", output)
+        self.assertIn("robolectric.offline", output)
 
     def test_show_discipline_validation(self) -> None:
         output = self.run_cli("show-discipline", "validation", "--repo-root", str(REPO_ROOT), "--prefer-repo")
@@ -323,6 +334,10 @@ class CliTests(unittest.TestCase):
     def test_common_lisp_path(self) -> None:
         output = self.run_cli("path", "common-lisp", "--repo-root", str(REPO_ROOT), "--prefer-repo")
         self.assertEqual(output.strip(), str(REPO_ROOT / "lanes" / "engineering-common-lisp.md"))
+
+    def test_kotlin_android_path(self) -> None:
+        output = self.run_cli("path", "kotlin-android", "--repo-root", str(REPO_ROOT), "--prefer-repo")
+        self.assertEqual(output.strip(), str(REPO_ROOT / "lanes" / "engineering-kotlin.android.md"))
 
     def test_discipline_path(self) -> None:
         output = self.run_cli("discipline-path", "validation", "--repo-root", str(REPO_ROOT), "--prefer-repo")
