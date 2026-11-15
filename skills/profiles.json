@@ -100,6 +100,8 @@
       "ec-lane-kotlin",
       "ec-lane-kotlin-android",
       "ec-lane-kotlin-justfile",
+      "ec-lane-monkeyc",
+      "ec-lane-monkeyc-justfile",
       "ec-lane-pi-ts",
       "ec-lane-pi-ts-justfile",
       "ec-lane-pi-ts-ts-quality",
@@ -157,6 +159,23 @@
       "ec-discipline-validation",
       "ec-lane-kotlin",
       "ec-lane-kotlin-justfile"
+    ],
+    "ec-monkeyc": [
+      "ec-discipline-dependency-governance",
+      "ec-discipline-documentation",
+      "ec-discipline-security-privacy",
+      "ec-discipline-testing",
+      "ec-discipline-validation",
+      "ec-lane-monkeyc"
+    ],
+    "ec-monkeyc-justfile": [
+      "ec-discipline-dependency-governance",
+      "ec-discipline-documentation",
+      "ec-discipline-security-privacy",
+      "ec-discipline-testing",
+      "ec-discipline-validation",
+      "ec-lane-monkeyc",
+      "ec-lane-monkeyc-justfile"
     ],
     "ec-pi-ts": [
       "ec-discipline-dependency-governance",

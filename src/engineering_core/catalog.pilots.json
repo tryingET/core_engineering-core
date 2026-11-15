@@ -45,6 +45,20 @@
       "category": "lane-pilot-addendum",
       "file": "engineering-ts.evidence-safety.md",
       "description": "Opt-in TypeScript evidence-safety contract and staged anti-slop-inspired rule pilot."
+    },
+    {
+      "id": "monkeyc",
+      "kind": "lane",
+      "path": "src/engineering_core/lanes/engineering-monkeyc.md",
+      "load_when": [
+        "Garmin Connect IQ app in Monkey C",
+        "Sideloading a .prg to a Garmin watch over USB",
+        "Connect IQ background service, temporal events or requestApplicationWake",
+        "Claiming behaviour on a Garmin watch"
+      ],
+      "category": "language-lane-pilot",
+      "file": "engineering-monkeyc.md",
+      "description": "Evidence-gated pilot lane for Garmin Connect IQ (Monkey C): SDK and device packs, signing, MTP sideloading, background/wake rules seen on a fenix 7S, crash logs, and evidence levels for on-watch claims."
     }
   ],
   "disciplines": [],
