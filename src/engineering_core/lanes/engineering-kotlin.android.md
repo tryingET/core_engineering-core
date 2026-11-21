@@ -179,7 +179,7 @@ plugins {
     alias(libs.plugins.roborazzi) apply false
 }
 
-val ktlint by configurations.creating
+val ktlint = configurations.create("ktlint")
 
 dependencies {
     ktlint(libs.ktlint.cli) {
@@ -216,12 +216,13 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
-val robolectricRuntime by configurations.creating { isTransitive = false }
+val robolectricRuntime = configurations.create("robolectricRuntime") { isTransitive = false }
 val robolectricJars = layout.buildDirectory.dir("robolectric-jars")
-val syncRobolectricJars by tasks.registering(Sync::class) {
-    from(robolectricRuntime)
-    into(robolectricJars)
-}
+val syncRobolectricJars =
+    tasks.register<Sync>("syncRobolectricJars") {
+        from(robolectricRuntime)
+        into(robolectricJars)
+    }
 
 android {
     namespace = "com.example.sample"
@@ -311,6 +312,7 @@ org.gradle.caching=true
 org.gradle.configuration-cache=true
 org.gradle.java.installations.auto-download=false
 org.gradle.jvmargs=-Xmx4g
+org.gradle.kotlin.dsl.allWarningsAsErrors=true
 kotlin.code.style=official
 ```
 

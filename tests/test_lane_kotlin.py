@@ -102,6 +102,17 @@ class KotlinLaneFeature(unittest.TestCase):
         self.assertIn("## Scanner coverage", discipline)
         self.assertIn("Never record it as `clean`", discipline)
 
+    def test_scenario_build_scripts_avoid_deprecated_kotlin_dsl_delegates_and_fail_on_dsl_warnings(self) -> None:
+        # Given Gradle 9.6 deprecated `by configurations.creating` and `by tasks.registering`
+        build = self.blocks["build.gradle.kts"]
+        props = self.blocks["gradle.properties"]
+        # Then the lane build script uses the direct APIs and turns Kotlin DSL warnings into errors
+        self.assertNotIn("by configurations.creating", build)
+        self.assertNotIn("by tasks.registering", build)
+        self.assertIn('configurations.create("ktlint")', build)
+        self.assertIn('tasks.register<JavaExec>("ktlintCheck")', build)
+        self.assertIn("org.gradle.kotlin.dsl.allWarningsAsErrors=true", props)
+
 
 class KotlinAndroidAddendumFeature(unittest.TestCase):
     """Feature: an Android repo on the kotlin lane keeps the lane's pins and the proof's lessons."""
@@ -157,6 +168,20 @@ class KotlinAndroidAddendumFeature(unittest.TestCase):
         self.assertNotIn('register("resolveAll")', self.blocks["settings.gradle.kts"] + self.blocks["build.gradle.kts"])
         self.assertNotIn("activateDependencyLocking", self.blocks["build.gradle.kts"])
         self.assertIn("junit4.v2", self.doc)
+
+    def test_scenario_android_build_scripts_avoid_deprecated_kotlin_dsl_delegates_and_fail_on_dsl_warnings(self) -> None:
+        # Given Gradle 9.6 deprecated `by configurations.creating` and `by tasks.registering`
+        root_build = self.blocks["build.gradle.kts"]
+        app_build = self.blocks["app/build.gradle.kts"]
+        props = self.blocks["gradle.properties"]
+        # Then both Android build scripts use the direct APIs and fail on Kotlin DSL warnings
+        for script in (root_build, app_build):
+            self.assertNotIn("by configurations.creating", script)
+            self.assertNotIn("by tasks.registering", script)
+        self.assertIn('configurations.create("ktlint")', root_build)
+        self.assertIn('configurations.create("robolectricRuntime")', app_build)
+        self.assertIn('tasks.register<Sync>("syncRobolectricJars")', app_build)
+        self.assertIn("org.gradle.kotlin.dsl.allWarningsAsErrors=true", props)
 
 
 if __name__ == "__main__":

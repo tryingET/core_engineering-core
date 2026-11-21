@@ -1,0 +1,2 @@
+
+val deprecatedProbe by configurations.creating

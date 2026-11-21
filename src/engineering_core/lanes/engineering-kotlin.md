@@ -191,7 +191,7 @@ kotlin {
     }
 }
 
-val ktlint by configurations.creating
+val ktlint = configurations.create("ktlint")
 
 dependencies {
     testImplementation(platform(libs.junit.bom))
@@ -206,13 +206,14 @@ tasks.test {
     useJUnitPlatform()
 }
 
-val ktlintCheck by tasks.registering(JavaExec::class) {
-    group = "verification"
-    description = "Checks Kotlin code style with the pinned ktlint."
-    classpath = ktlint
-    mainClass = "com.pinterest.ktlint.Main"
-    args("src/**/*.kt", "*.kts")
-}
+val ktlintCheck =
+    tasks.register<JavaExec>("ktlintCheck") {
+        group = "verification"
+        description = "Checks Kotlin code style with the pinned ktlint."
+        classpath = ktlint
+        mainClass = "com.pinterest.ktlint.Main"
+        args("src/**/*.kt", "*.kts")
+    }
 
 tasks.check {
     dependsOn(ktlintCheck)
@@ -240,6 +241,8 @@ tasks.register("resolveAll") {
 org.gradle.caching=true
 org.gradle.configuration-cache=true
 org.gradle.java.installations.auto-download=false
+org.gradle.kotlin.dsl.allWarningsAsErrors=true
+org.gradle.warning.mode=fail
 kotlin.code.style=official
 ```
 
@@ -292,7 +295,7 @@ bash scripts/check-budgets.sh
 ./gradlew --quiet --dependency-verification strict build
 ```
 
-`scripts/lane-conformance.py kotlin` runs these gates on a fixture project at every engineering-core release, with ten probes that each gate must reject: an unformatted file, a compiler warning, a failing test, a file over budget, a new dependency and a version bump that bypass the lock state, an artifact missing from the verification metadata (with `lenient` set in `gradle.properties`), verification turned off, a tampered wrapper jar, and a changed distribution checksum.
+`scripts/lane-conformance.py kotlin` runs these gates on a fixture project at every engineering-core release, with eleven probes that each gate must reject: an unformatted file, a compiler warning, a failing test, a file over budget, a deprecated Gradle Kotlin DSL delegate, a new dependency and a version bump that bypass the lock state, an artifact missing from the verification metadata (with `lenient` set in `gradle.properties`), verification turned off, a tampered wrapper jar, and a changed distribution checksum.
 
 ## Fit with 6E → CLARITY
 - Pinned, verified inputs and locked resolution make every build reviewable and repeatable; small modules and file budgets keep slices reversible.
