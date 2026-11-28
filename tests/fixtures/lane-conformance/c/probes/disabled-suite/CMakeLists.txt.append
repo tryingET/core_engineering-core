@@ -1,0 +1,4 @@
+set_tests_properties(demo_test PROPERTIES DISABLED TRUE)
+add_executable(other_test tests/demo_test.c)
+target_link_libraries(other_test PRIVATE demo)
+add_test(NAME other_test COMMAND other_test)

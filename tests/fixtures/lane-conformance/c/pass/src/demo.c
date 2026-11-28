@@ -1,6 +1,7 @@
 #include "demo/demo.h"
 
 #include <pthread.h>
+#include <vendored.h>
 
 typedef struct job {
     int n;
@@ -16,7 +17,7 @@ static void *run(void *arg) {
 }
 
 int demo_sum_on_worker(int n, long *out) {
-    job j = {n, 0};
+    job j = {n, vendored_zero(n)};
     pthread_t t;
     if (pthread_create(&t, NULL, run, &j) != 0) {
         return -1;

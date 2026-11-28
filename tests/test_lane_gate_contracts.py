@@ -221,8 +221,18 @@ class CLaneFeature(unittest.TestCase):
         return self.gates[gate][-1]
 
     def test_scenario_lane_declares_executable_gates(self) -> None:
-        for gate in ("toolchain", "build-test", "sanitizers", "tsan", "fmt", "tidy"):
+        for gate in ("toolchain", "build-test", "required-tests", "sanitizers", "tsan", "fmt", "tidy"):
             self.command(gate)
+
+    def test_scenario_versions_match_whole_lines(self) -> None:
+        # A substring grep accepts 4.4.30 or 1.58.01
+        self.assertNotIn("grep -F '", self.command("toolchain"))
+        self.assertIn("grep -Fx 'just 1.58.0'", self.command("toolchain"))
+        self.assertRegex(self.justfile, r"(?m)^ci: toolchain\b")
+
+    def test_scenario_required_tests_must_have_run(self) -> None:
+        self.assertIn('status=\\"run\\"', self.command("required-tests"))
+        self.assertIn("tests/required-tests.txt", self.justfile)
 
     def test_scenario_every_installed_tool_is_version_checked(self) -> None:
         install = self.blocks.get("Tool install", "")
@@ -237,8 +247,11 @@ class CLaneFeature(unittest.TestCase):
         self.assertEqual(ci["CMAKE_C_STANDARD_REQUIRED"], "ON")
         # Without this, C_STANDARD 11 silently compiles as gnu11
         self.assertEqual(ci["CMAKE_C_EXTENSIONS"], "OFF")
-        self.assertIn("-Wpedantic", ci["CMAKE_C_FLAGS"])
-        self.assertEqual(ci["CMAKE_COMPILE_WARNING_AS_ERROR"], "ON")
+        # Warnings are target-scoped: global flags would reach add_subdirectory dependencies
+        self.assertEqual(ci["OWNED_WARNINGS_AS_ERRORS"], "ON")
+        self.assertNotIn("CMAKE_COMPILE_WARNING_AS_ERROR", ci)
+        self.assertNotIn("-W", ci.get("CMAKE_C_FLAGS", ""))
+        self.assertIn("owned_warnings INTERFACE -Wall -Wextra -Wpedantic", self.doc)
 
     def test_scenario_sanitizers_compile_and_link_and_tsan_stands_alone(self) -> None:
         configure = {p["name"]: p["cacheVariables"] for p in self.presets["configurePresets"]}
@@ -264,6 +277,7 @@ class CLaneFeature(unittest.TestCase):
         self.assertTrue(self.justfile, "addendum needs a **Justfile:** block")
         self.assertNotIn("$$", self.justfile)
         self.assertRegex(self.justfile, r"(?m)^ci: .*\btsan\b")
+        self.assertIn("required-tests.txt", self.justfile)
         self.assertIn("--preset", self.justfile)
 
 

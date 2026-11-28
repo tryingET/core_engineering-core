@@ -26,7 +26,9 @@ recipes are a valid realization).
 - `just fmt` / `just fmt-check` — `clang-format` over tracked `*.c` / `*.h`
 - `just lint` — `run-clang-tidy.py -p build-ci -quiet` with a checked-in `.clang-tidy`
 - `just build` — `cmake --preset ci && cmake --build --preset ci`
-- `just test` — `ctest --preset ci` (errors when no tests are found)
+- `just toolchain` — exact pinned versions; `just ci` runs it first
+- `just test` — `ctest --preset ci` (errors when no tests are found), then every name in
+  `tests/required-tests.txt` must have run
 - `just sanitize` — ASan+UBSan workflow; `just tsan` — ThreadSanitizer workflow (threaded targets)
 - `just check` — format check + lint + test
 - `just ci` — `check` + `sanitize` + `tsan`, or the repo's canonical CI wrapper
@@ -49,12 +51,22 @@ doctor:
     clang-tidy --version
     ${CC:-cc} --version
 
+# Exact pinned versions, whole lines: 4.4.30 or a second `just` on PATH does not pass.
+toolchain:
+    cmake --version | head -n1 | grep -Fx 'cmake version 4.4.3'
+    ninja --version | grep -Eqx '1\.13\.2(\.git\..*)?'
+    clang-format --version | grep -Fx 'clang-format version 22.1.8'
+    clang-tidy --version | grep -Eq '^ *LLVM version 22\.1\.8$'
+    {{just_executable()}} --version | grep -Fx 'just 1.58.0'
+
 build:
     cmake --preset ci
     cmake --build --preset ci
 
+# Every test named in tests/required-tests.txt must have run (DISABLED, renamed or missing fails).
 test: build
-    ctest --preset ci
+    ctest --preset ci --output-junit junit-ci.xml
+    while read -r t; do [ -z "$t" ] || grep -Eq "<testcase name=\"$t\"[^>]*status=\"run\"" build-ci/junit-ci.xml || { echo "required test $t did not run"; exit 1; }; done < tests/required-tests.txt
 
 sanitize:
     cmake --workflow --preset asan
@@ -73,7 +85,7 @@ lint: build
 
 check: fmt-check lint test
 
-ci: check sanitize tsan
+ci: toolchain check sanitize tsan
 
 clean:
     rm -rf build-ci build-asan build-tsan

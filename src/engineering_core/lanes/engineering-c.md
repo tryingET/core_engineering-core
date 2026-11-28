@@ -45,13 +45,26 @@ every rule below that is not a general C fact names the incident that taught it.
   planner design review, 2026-11).
 - **Compilers:** platform GCC or Clang. Code must compile with both; CI uses one, a second compiler is a
   recommended extra job (CUI runs a separate Clang + sanitizer job).
-- **Build:** CMake (≥ 3.20) + Ninja; presets below. **Tests:** CTest. **Format:** clang-format.
+- **Build:** CMake (≥ 3.25, required by presets v6) + Ninja; presets below. **Tests:** CTest. **Format:** clang-format.
   **Lint:** clang-tidy from `compile_commands.json`. **Sanitizers:** ASan+UBSan always; TSan for code
   that creates threads.
 
 ## Warnings
 
-- Baseline: `-Wall -Wextra -Wpedantic`, warnings as errors in CI (`CMAKE_COMPILE_WARNING_AS_ERROR`).
+- Baseline: `-Wall -Wextra -Wpedantic` on **owned targets**, as errors in CI. Put them on an INTERFACE
+  target that owned libraries, executables and tests link `PRIVATE`, with `-Werror` behind
+  `OWNED_WARNINGS_AS_ERRORS` (set by the `ci` preset). Do not put warnings in `CMAKE_C_FLAGS` or set
+  `CMAKE_COMPILE_WARNING_AS_ERROR`: both reach every `add_subdirectory` dependency. With them, the
+  planner + cui-kit + CUI build failed on a CUI warning (`cui_treetable.c`) that is not ours to fix:
+
+  ```cmake
+  option(OWNED_WARNINGS_AS_ERRORS "Treat warnings in owned targets as errors" OFF)
+  add_library(owned_warnings INTERFACE)
+  target_compile_options(owned_warnings INTERFACE -Wall -Wextra -Wpedantic
+    $<$<BOOL:${OWNED_WARNINGS_AS_ERRORS}>:-Werror>)
+  add_subdirectory(third_party/cui EXCLUDE_FROM_ALL)
+  target_link_libraries(app PRIVATE owned_warnings cui)
+  ```
 - `-Wpedantic` is what makes `C_EXTENSIONS OFF` bite: it rejected an empty variadic options macro
   (`cui_segmented(ui, ..., &lay)` expanding `CUI__OPTS(type, )`), fixed by calling the `_ex` form with
   `NULL` (planner G1, misegraph-kitchen `1ed4962`).
@@ -66,9 +79,11 @@ every rule below that is not a general C fact names the incident that taught it.
 
 - CTest is the outer runner. Run with `--no-tests=error` (or the preset's `noTestsAction: error`): plain
   `ctest` exits 0 when nothing is registered.
-- Keep a **required-suite list** in CI and fail when a named suite is missing: a test registered before
-  `find_package(Python3)` shows as "Not Run", and an opt-in live test behind an env var silently returns
-  (misegraph-kitchen AK9400, AK9403, AK9412).
+- Keep a **required-suite list** (`tests/required-tests.txt`, one CTest name per line) and fail unless
+  every named test actually **ran and passed**: a test registered before `find_package(Python3)` shows as
+  "Not Run", a `DISABLED` test or a renamed one leaves `ctest` green, and an opt-in live test behind an
+  env var silently returns (misegraph-kitchen AK9400, AK9403, AK9412). The `required-tests` gate reads
+  CTest's JUnit output for that.
 - Assertions must survive release builds: use a `CHECK` macro that calls `abort()`, or `#undef NDEBUG`
   before `<assert.h>` in tests.
 - Contract tests run against the real server or a hermetic fixture of it, not only against a fake that
@@ -117,9 +132,11 @@ and name it in a comment when you introduce it. Pointers are to misegraph-kitche
   `planner_inbox_apply_result`); `main.c` only wires keys and buttons. CI then tests the decisions even
   when it cannot build the UI.
 - **Result struct with an outcome taxonomy**: return `ok` plus a machine code and a human reason; for I/O
-  distinguish *done / not sent / unknown / cancelled*. A timeout after connecting is **unknown**, never
-  "failed": reporting it as failed invited a retry that created a duplicate (AK9407). Pair unknown
-  outcomes with an idempotency key the caller keeps.
+  distinguish *done*, *rejected* (the server answered no), *not sent* (nothing left the process: no
+  connection, or cancelled before sending) and *unknown* (anything after bytes may have left: a timeout,
+  a reset, or a cancel after sending). Cancelling does not establish an outcome: a cancel after sending is
+  still unknown (`planner_inbox.c`, `do_inbox_submit`). Reporting unknown as failed invited a retry that
+  created a duplicate (AK9407). Pair unknown outcomes with an idempotency key the caller keeps.
 - **Fail closed, never silently**: set a default refusal message before any early return; every refused
   action surfaces its reason (`execute_cmd`, `dispatch_or_explain`).
 - **Fit or refuse** for fixed buffers: copy an identifier only when it fits whole; mark a list that did
@@ -151,9 +168,10 @@ and name it in a comment when you introduce it. Pointers are to misegraph-kitche
   `pkg-config`, with minimum versions checked in `just doctor`.
 - Pin every source dependency to an immutable commit and **verify** it: a variable that locates a checkout
   (`CUI_DIR`, `CUI_KIT_DIR`, an ambient sibling, `add_subdirectory`) is a locator, not a pin. cui-kit
-  records CUI in `CUI_PIN` (moved only by its sync recipe, one commit per bump), but its CMake does not
-  check that the checkout matches; add a `just doctor`/CI check comparing `git -C "$CUI_DIR" rev-parse HEAD`
-  with the pin. Consumers of cui-kit need the same for cui-kit.
+  records CUI as a short commit in `CUI_PIN`, but neither its CMake nor its `cui-sync` recipe checks or
+  updates it; bump the pin in its own commit and verify it in `just doctor`/CI by resolving the short pin
+  first: `test "$(git -C "$CUI_DIR" rev-parse --verify "$(cat CUI_PIN)^{commit}")" = "$(git -C "$CUI_DIR"
+  rev-parse HEAD)"`. Consumers of cui-kit need the same for cui-kit.
 - Vendored third-party code lives under `third_party/` with its license and source recorded.
 - Before adding a dependency, record the same supply-chain facts the `cpp` lane lists.
 
@@ -200,8 +218,7 @@ uv tool install rust-just==1.58.0
         "CMAKE_C_STANDARD": "11",
         "CMAKE_C_STANDARD_REQUIRED": "ON",
         "CMAKE_C_EXTENSIONS": "OFF",
-        "CMAKE_C_FLAGS": "-Wall -Wextra -Wpedantic",
-        "CMAKE_COMPILE_WARNING_AS_ERROR": "ON",
+        "OWNED_WARNINGS_AS_ERRORS": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },
@@ -211,7 +228,7 @@ uv tool install rust-just==1.58.0
       "binaryDir": "${sourceDir}/build-asan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_C_FLAGS": "-Wall -Wextra -Wpedantic -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
       }
@@ -222,7 +239,7 @@ uv tool install rust-just==1.58.0
       "binaryDir": "${sourceDir}/build-tsan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_C_FLAGS": "-Wall -Wextra -Wpedantic -fsanitize=thread -fno-omit-frame-pointer",
+        "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=thread"
       }
@@ -282,8 +299,10 @@ uv tool install rust-just==1.58.0
 }
 ```
 
-The flags assume GCC or Clang. A repo whose targets set their own `C_STANDARD`/`C_EXTENSIONS` must set
-the same values (target properties win over the cache variables).
+Warnings come from the owned-warnings target (see Warnings); the presets only switch them to errors and
+add sanitizers, which do belong in `CMAKE_C_FLAGS` so dependencies are instrumented too. The flags assume
+GCC or Clang. A repo whose targets set their own `C_STANDARD`/`C_EXTENSIONS` must set the same values
+(target properties win over the cache variables).
 
 **.clang-format:**
 ```yaml
@@ -302,9 +321,11 @@ HeaderFilterRegex: '.*/(include|src)/.*'
 **Quality gates:**
 ```bash
 # toolchain
-cmake --version | grep -F 'cmake version 4.4.3' && ninja --version | grep -E '^1\.13\.2([^0-9]|$)' && clang-format --version | grep -F 'version 22.1.8' && clang-tidy --version | grep -F 'version 22.1.8' && just --version | grep -F 'just 1.58.0'
+cmake --version | head -n1 | grep -Fx 'cmake version 4.4.3' && ninja --version | grep -Eqx '1\.13\.2(\.git\..*)?' && clang-format --version | grep -Fx 'clang-format version 22.1.8' && clang-tidy --version | grep -Eq '^ *LLVM version 22\.1\.8$' && just --version | grep -Fx 'just 1.58.0'
 # build-test
 cmake --workflow --preset ci
+# required-tests
+cmake --preset ci >/dev/null && cmake --build --preset ci >/dev/null && ctest --preset ci --output-junit junit-ci.xml >/dev/null; while read -r t; do [ -z "$t" ] || grep -Eq "<testcase name=\"$t\"[^>]*status=\"run\"" build-ci/junit-ci.xml || { echo "required test $t did not run"; exit 1; }; done < tests/required-tests.txt
 # sanitizers
 cmake --workflow --preset asan
 # tsan
@@ -314,6 +335,10 @@ git ls-files -z --cached --others --exclude-standard '*.c' '*.h' | xargs -0 -r c
 # tidy
 cmake --preset ci >/dev/null && run-clang-tidy.py -p build-ci -quiet
 ```
+
+The toolchain gate matches whole version lines, so `4.4.30` or `1.58.01` do not pass, and the reference
+Justfile's `ci` runs the same check first. The `required-tests` gate fails when a listed test was
+disabled, renamed or not registered; it does not replace `noTestsAction: error`.
 
 The format gate passes file names NUL-separated (spaces are safe) and `xargs -r` skips the call when there
 are none: with no files, `clang-format --dry-run` would read stdin. The tidy gate reconfigures
