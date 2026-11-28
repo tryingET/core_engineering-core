@@ -1,0 +1,27 @@
+---
+summary: "Why two lanes could falsely pass and one local release environment falsely looked like a source regression."
+read_when:
+  - "Changing C gate ownership, Bend pilot evidence, or local setup for release verification."
+---
+
+# Lane proof repair — C, Bend 2, and local release verification
+
+## Five whys
+
+| Why? | C | Bend 2 pilot | Local release |
+|---|---|---|---|
+| 1. What was wrong? | `just ci` could pass without running the owned sanitizer test, or miss an owned header finding. | Success could mean zero laws, a stale output, or CPU execution. | `verify` rejected a candidate in five stable lanes. |
+| 2. How could that happen? | A test preset filtered out one of two identically named tests. The linter used the spelling, not the identity, of an included file. | The examples counted source lines, checked a nonempty path or linked library, and accepted a normal exit. Negated shell commands could be masked by later success. | The workstation used different Go/BEAM/SBCL/JDK distributions. Python selected the right interpreter but the wrong build frontend; its cache and fixture also occupied different filesystems. |
+| 3. Why were those observations insufficient? | A unique JUnit name *after* filtering need not be unique before filtering. Two include spellings can refer to one file. | A multiline string can look like a law, an old file survives a no-output build, and the runtime may silently choose CPU. A resolver on a warm cache can look offline. | Language drivers, companion tools, build frontends and caches select independently. Updating the host PATH or specifying Python 3.13 alone does not make them match CI. |
+| 4. Why did ordinary tests miss this? | Visible duplicate names and direct includes behaved as expected; only changing the filter or the route into the header exposed the difference. | The happy-path cases did not discriminate the intended cause from a substitute. Even `--gpu on` with no executed bang can print the right answer. | CI provisions particular runtimes. The local command assumed they were already selected, and the Python lane's own tool installation did not select its build frontend. |
+| 5. What allowed recurrence? | **Inference:** the gate contract identified results by convenient labels or paths, without testing preservation of identity across the tool boundary. | **Inference:** a result was specified without a control that would disprove its attribution. | **Inference:** CI bootstrap and local proof were treated as equivalent inputs without an explicit selection contract. |
+
+The counterfactuals in rows 1–4 were observed on this workstation; row 5 is design diagnosis, not a claim about anyone's intent. None of these experiments establishes that a particular consumer shipped a defect.
+
+## Decisions and downstream effects
+
+- Check a required C test's unique registration **before** applying its named preset, then check the fresh execution result **after** filtering. Do not remove the preset: doing so also removes its environment and exclusions. Allow vendor fixtures without losing owned diagnostics or ignoring compiler errors.
+- Tie Bend verification to the parsed local laws, a positive minimum and the exact TODO/error outcome. Run the pinned compiler, require fresh artifacts, and distinguish complete dependency provisioning from offline use. A marker in source text is not a parsed declaration or a proof.
+- Treat link, compile, execute and numerical agreement as distinct GPU claims. An executed bang forced on a device is different from a result obtained through default fallback. The Linux hidden-device probe is a **negative** control, not a CUDA performance result or a Metal test.
+- Keep local runtime selection process-scoped. Moving pins would change consumer contracts; installing system-wide would disturb unrelated projects. Do neither to make a local build go green. See [the release workflow](../releases/release-workflow.md#verify). Preserve warning-sensitive fixtures and their deliberately failing probes.
+- These decisions cost a second CTest inventory read, parser work for Bend, and explicit local tool setup. That cost buys a check which rejects the demonstrated bad case; it does not constitute release approval or a guarantee for untested platforms.
