@@ -101,9 +101,9 @@ and name it in a comment when you introduce it. Pointers are to misegraph-kitche
 - **Worker thread + bounded queue + result handoff** (Active Object / Producer-Consumer): one mutex,
   one condition variable, a fixed-capacity command ring and a result ring (`kitchen_api.c`); the UI thread
   only enqueues and polls. A queue that is full refuses (returns `false`) instead of blocking;
-  shutdown signals, joins, then frees. Coalesce reads (one refresh pending), never writes. A full
-  *result* ring must not drop a completion silently: at saturation the planner currently drops results
-  (`kitchen_api.c`, worker loop), which is a known defect, not the pattern.
+  shutdown signals, joins, then frees. Coalesce reads (one refresh pending), never writes. Reserve a
+  result slot when a command is accepted (queued + executing + unread ≤ capacity): without it the planner
+  silently dropped completions once results piled up (fixed in misegraph-kitchen `51132ee`, AK9421).
 - **Event loop + wakeup, never block the frame** (Event Loop / Reactor): long or uncertain calls (HTTP,
   subprocesses such as `wl-paste`, file I/O) run on a worker; the UI polls results each frame and asks for
   a wakeup while work is in flight (`cui_request_wakeup`). A 1–3 s clipboard read on the UI thread froze
