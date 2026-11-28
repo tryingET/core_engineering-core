@@ -152,12 +152,16 @@ class CatalogPilotTests(unittest.TestCase):
         just_doc = (REPO_ROOT / "src" / "engineering_core" / "lanes" / "engineering-bend2.justfile.md").read_text("utf-8")
         guards = re.search(r"\*\*tools/guards\.py:\*\*\n```python\n(.*?)```", just_doc, re.S).group(1)
         cases = {
-            "clean": ("import Base\n", "./app +RTS --threads 1 -RTS\n", 0),
-            "continued": ("import Base\n", "./app +RTS \\\n  --threads 1 -RTS\n", 0),
-            "program-args": ("import Base\n", "./app --RTS --threads 4\n", 0),
-            "bare": ("import Base\n", "./app --threads 4\n", 1),
-            "two-commands": ("import Base\n", "echo +RTS; ./app --threads 4\n", 1),
+            "clean": ("import Base\n", "./build/app +RTS --threads 1 -RTS\n", 0),
+            "continued": ("import Base\n", "./build/app +RTS \\\n  --threads 1 -RTS\n", 0),
+            "program-args": ("import Base\n", "./build/app --RTS --threads 4\n", 0),
+            "other-program": ("import Base\n", "rg --threads 1 needle fixtures\n", 0),
+            "bare": ("import Base\n", "./build/app --threads 4\n", 1),
+            "bare-js": ("import Base\n", "X=1 bun dist/app.mjs --gpu=on\n", 1),
+            "two-commands": ("import Base\n", "echo +RTS; ./build/app --threads 4\n", 1),
+            "comment-and-string": ('# Keep @unsafe outside the pure core.\ndef s() -> String:\n  "@unsafe # import \\"x.c\\""\ndef c() -> Char:\n  \'"\'\n', "true\n", 0),
             "unsafe": ("@unsafe\n", "true\n", 1),
+            "unsafe-after-char": ("def c() -> Char:\n  '#'\n@unsafe\n", "true\n", 1),
             "indented-foreign": ('def Native.get() -> IO(U32):\n  import "./worker.c"\n', "true\n", 1),
             "no-core": (None, "true\n", 1),
         }
