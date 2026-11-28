@@ -258,15 +258,10 @@ class CLaneFeature(unittest.TestCase):
         self.assertIn("is ambiguous", script)
         # uniqueness is checked on the unfiltered registration, before the preset's filters apply
         self.assertIn('"--show-only=json-v1"', script)
-        # clang-tidy filters headers by spelled path, so relative includes are refused
-        self.assertIn("python3 scripts/owned-includes.py &&", self.command("tidy"))
-        self.assertIn("python3 scripts/owned-includes.py", self.justfile)
-
     def test_scenario_fmt_and_tidy_cover_owned_code_and_refuse_empty_input(self) -> None:
-        for gate in ("fmt", "tidy"):
-            cmd = self.command(gate)
-            self.assertIn("src", cmd)
-            self.assertIn("exit 1", cmd)  # no owned input is a failure, not a clean pass
+        self.assertIn("src", self.command("fmt"))
+        self.assertIn("exit 1", self.command("fmt"))
+        self.assertIn("no owned translation units", self.blocks["scripts/owned-tidy.py"])
         self.assertIn("ctest version 4.4.3", self.command("toolchain"))
 
     def test_scenario_every_installed_tool_is_version_checked(self) -> None:
@@ -300,10 +295,14 @@ class CLaneFeature(unittest.TestCase):
 
     def test_scenario_tidy_runs_c_checks_not_cpp_modernize(self) -> None:
         tidy = self.blocks.get(".clang-tidy", "")
-        # a relative header filter also matches third_party/include and misses tests/: the gate anchors it
         self.assertNotIn("HeaderFilterRegex", tidy)
-        self.assertIn('-header-filter "^$root/(include|src|tests)/"', self.command("tidy"))
-        self.assertIn('-header-filter "^$root/(include|src|tests)/"', self.justfile)
+        run = "uv run --offline --script scripts/owned-tidy.py build-ci"
+        self.assertIn(run, self.command("tidy"))
+        self.assertIn(run, self.justfile)
+        script = self.blocks["scripts/owned-tidy.py"]
+        pin = re.search(r"PyYAML==(\d+\.\d+\.\d+)", script)
+        self.assertIsNotNone(pin)
+        self.assertIn(f"--check-parser {pin.group(1)}", self.blocks["Tool install"])
         self.assertIn("rev-parse --show-toplevel", self.doc)  # CUI_DIR must be its checkout's root
         self.assertIn("WarningsAsErrors", tidy)
         self.assertIn("clang-analyzer-*", tidy)

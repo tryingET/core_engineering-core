@@ -200,6 +200,8 @@ CMakePresets.json
 include/<project>/        # public headers (libraries)
 src/                      # implementation; core library separate from the UI executable
 tests/                    # CTest executables; fixtures/bin for fake tools
+scripts/required-tests.py # run the test preset and verify required tests
+scripts/owned-tidy.py     # classify diagnostics by actual file ownership
 docs/engineering.local.md
 policy/engineering-lane.json
 .clang-format
@@ -210,15 +212,19 @@ Justfile
 ## Validation commands
 
 Repo-local wrappers come first. The lane's default surface is CMake presets plus pinned tools (the same
-pinned PyPI wheels as the `cpp` lane); the compiler comes from the platform.
+pinned CMake, Ninja, LLVM and just wheels as the `cpp` lane); the compiler comes from the platform.
+Materialize the labeled script blocks below before the install step. `uv` is the installer and runs the
+PEP 723 lint script with its declared parser, rather than relying on `yaml` in the system Python.
 
 **Tool install:**
 ```bash
+set -e
 uv tool install cmake==4.4.3
 uv tool install ninja==1.13.2
 uv tool install clang-format==22.1.8
 uv tool install clang-tidy==22.1.8
 uv tool install rust-just==1.58.0
+uv run --script scripts/owned-tidy.py --check-parser 6.0.3
 ```
 
 **CMakePresets.json:**
@@ -336,44 +342,81 @@ Checks: '-*,bugprone-*,clang-analyzer-*,-bugprone-easily-swappable-parameters,-b
 WarningsAsErrors: '*'
 ```
 
-The header filter is passed by the tidy gate, anchored at the escaped repo root (`-header-filter`), because a
-relative pattern in `.clang-tidy` also matches `third_party/include/` and misses headers under `tests/`.
-clang-tidy matches the header path as spelled, not the canonical file, so the gate first runs
-`scripts/owned-includes.py`: owned code reaches headers through include directories only (no `../`), and
-vendored code may use `../` among its own files but never to reach an owned header. Unrelated vendored
-sources are not judged. A label `no-asan` / `no-tsan` excludes a test the sanitizer cannot run from that
-preset; a required test so excluded fails the gate, even if a same-named test elsewhere still runs.
+A header's include spelling is not its owner. Select owned translation units from CMake's compilation
+database, run clang-tidy with header diagnostics enabled, then classify each primary diagnostic's
+resolved path. This also handles macro includes and leaves vendor source encodings alone. Any analyzer
+invocation error is fatal, including a compiler error in a vendor header. The only extra dependency is
+an exact YAML parser, provisioned by **Tool install** above; lint uses the cached script offline. The
+reference gate runs serially per compile command (including repeat compilations with different flags).
+On large projects parallelize those invocations with separate reports, not a shared output file.
 
-**scripts/owned-includes.py:**
+A label `no-asan` / `no-tsan` excludes a test the sanitizer cannot run from that preset; a required
+test so excluded fails the gate, even if a same-named test elsewhere still runs.
+
+**scripts/owned-tidy.py:**
 ```python
-#!/usr/bin/env python3
-"""Fail when an include spelling would hide a header's owner from clang-tidy's (spelled-path) header filter.
-
-Owned files (src/, include/, tests/) must not include through `../`. A vendored file may, among vendored
-files, but a `../` include that resolves into an owned directory is refused. Read errors are failures.
-"""
-import re
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["PyYAML==6.0.3"]
+# ///
+"""Run from the repo root: uv run --offline --script scripts/owned-tidy.py BUILD_DIR."""
+import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-OWNED = ("src", "include", "tests")
-INCLUDE = re.compile(r'^\s*#\s*include\s*["<]([^">]*)[">]', re.MULTILINE)
+import yaml
+
+if sys.argv[1:2] == ["--check-parser"]:
+    sys.exit(0 if sys.argv[2:] == [yaml.__version__] else "unexpected PyYAML version")
+if len(sys.argv) != 2:
+    sys.exit("usage: owned-tidy.py BUILD_DIR")
 root = Path.cwd().resolve()
-listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.c", "*.h"],
-                        capture_output=True, check=True).stdout.decode().split("\0")
-bad = []
-for name in filter(None, listed):
-    owned = name.split("/", 1)[0] in OWNED
-    for spelled in INCLUDE.findall((root / name).read_text(encoding="utf-8", errors="strict")):
-        if ".." not in Path(spelled).parts:
+build = Path(sys.argv[1]).resolve()
+
+
+def owned(path):
+    real = path.resolve()
+    return real.is_relative_to(root) and real.relative_to(root).parts[:1] in (("src",), ("include",), ("tests",))
+
+
+db = json.loads((build / "compile_commands.json").read_text())
+commands = [(Path(entry["directory"]) / entry["file"], entry) for entry in db]
+commands = [(unit, entry) for unit, entry in commands if owned(unit)]
+if not commands:
+    sys.exit("no owned translation units")
+failed = False
+with tempfile.TemporaryDirectory() as tmp:
+    for unit, entry in commands:
+        # One row per invocation: a file may be compiled by two targets with different
+        # definitions. Do not discard either variant or reuse its diagnostics.
+        (Path(tmp) / "compile_commands.json").write_text(json.dumps([entry]))
+        report = Path(tmp) / "diagnostics.yaml"
+        report.unlink(missing_ok=True)
+        # Never waive an analyzer/compile failure. Only downgrade lint findings in this
+        # invocation so we can apply warnings-as-errors after determining the real owner.
+        proc = subprocess.run(["clang-tidy", "--quiet", "--header-filter=.*", "--system-headers",
+                               "--warnings-as-errors=-*", f"--export-fixes={report}",
+                               "-p", tmp, str(unit)], capture_output=True)
+        if proc.returncode:
+            sys.stderr.buffer.write(proc.stdout + proc.stderr)
+            sys.exit(f"clang-tidy failed on {unit} (exit {proc.returncode})")
+        if not report.exists():  # clang-tidy emits no YAML when there are no diagnostics
+            if proc.stdout.strip() or proc.stderr.strip():
+                sys.stderr.buffer.write(proc.stdout + proc.stderr)
+                sys.exit("unclassified clang-tidy output without a diagnostic report")
             continue
-        target = ((root / name).parent / spelled).resolve()
-        reaches_owned = target.is_relative_to(root) and target.relative_to(root).parts[:1] in [(d,) for d in OWNED]
-        if owned or reaches_owned:
-            bad.append(f"{name}: #include {spelled!r}")
-if bad:
-    sys.exit("relative #include hides the owner from lint; use include directories:\n" + "\n".join(bad))
+        for diag in yaml.safe_load(report.read_bytes())["Diagnostics"]:
+            msg = diag["DiagnosticMessage"]
+            location = msg["FilePath"]
+            path = (Path(diag["BuildDirectory"]) / location).resolve() if location else unit.resolve()
+            if not location or diag["Level"] == "Error" or owned(path):
+                label = path.relative_to(root) if path.is_relative_to(root) else path
+                print(f"{diag['DiagnosticName']}: {label} (byte {msg['FileOffset']}): {msg['Message']}",
+                      file=sys.stderr)
+                failed = True
+sys.exit(int(failed))
 ```
 
 **scripts/required-tests.py:**
@@ -432,7 +475,7 @@ print(f"{len(required)} required tests ran in preset {preset}")
 **Quality gates:**
 ```bash
 # toolchain
-cmake --version | head -n1 | grep -Fx 'cmake version 4.4.3' && ctest --version | head -n1 | grep -Fx 'ctest version 4.4.3' && [ "$(dirname "$(command -v ctest)")" = "$(dirname "$(command -v cmake)")" ] && ninja --version | grep -Eqx '1\.13\.2(\.git\..*)?' && clang-format --version | grep -Fx 'clang-format version 22.1.8' && clang-tidy --version | grep -Eq '^ *LLVM version 22\.1\.8$' && [ "$(dirname "$(command -v run-clang-tidy.py)")" = "$(dirname "$(command -v clang-tidy)")" ] && just --version | grep -Fx 'just 1.58.0'
+cmake --version | head -n1 | grep -Fx 'cmake version 4.4.3' && ctest --version | head -n1 | grep -Fx 'ctest version 4.4.3' && [ "$(dirname "$(command -v ctest)")" = "$(dirname "$(command -v cmake)")" ] && ninja --version | grep -Eqx '1\.13\.2(\.git\..*)?' && clang-format --version | grep -Fx 'clang-format version 22.1.8' && clang-tidy --version | grep -Eq '^ *LLVM version 22\.1\.8$' && just --version | grep -Fx 'just 1.58.0'
 # build-test
 cmake --preset ci && cmake --build --preset ci && python3 scripts/required-tests.py ci build-ci
 # sanitizers
@@ -442,15 +485,15 @@ cmake --preset tsan && cmake --build --preset tsan && python3 scripts/required-t
 # fmt
 [ "$(git ls-files -z --cached --others --exclude-standard -- 'src/*.[ch]' 'include/*.[ch]' 'tests/*.[ch]' | tr -cd '\0' | wc -c)" -gt 0 ] || { echo 'no owned C sources under src/ include/ tests/'; exit 1; }; git ls-files -z --cached --others --exclude-standard -- 'src/*.[ch]' 'include/*.[ch]' 'tests/*.[ch]' | xargs -0 clang-format --dry-run --Werror
 # tidy
-python3 scripts/owned-includes.py && root=$(printf '%s' "$PWD" | sed 's/[][\.*^$+?(){}|]/\\&/g') && cmake --preset ci >/dev/null && { grep -Eq "\"file\": \"$root/(src|tests)/" build-ci/compile_commands.json || { echo 'no owned translation units'; exit 1; }; } && run-clang-tidy.py -p build-ci -quiet -header-filter "^$root/(include|src|tests)/" "^$root/(src|tests)/"
+cmake --preset ci >/dev/null && uv run --offline --script scripts/owned-tidy.py build-ci
 ```
 
 Every test gate runs `scripts/required-tests.py` with its own test preset (`ctest --preset`, so the preset's
 filters and environment apply), so a test disabled or excluded only under a sanitizer, renamed, skipped,
 missing or registered twice fails that preset; the script writes a fresh JUnit report each time
 and chains on configure and build succeeding (`&&`), so a failed configure can never pass on an old report.
-The toolchain gate matches whole version lines (`4.4.30` or `1.58.01` do not pass), checks that `ctest` and
-`run-clang-tidy.py` come from the same pinned install as `cmake` and `clang-tidy`, and the reference
+The toolchain gate matches whole version lines (`4.4.30` or `1.58.01` do not pass), checks that `ctest` comes
+from the same pinned install as `cmake`, and the reference
 Justfile's `ci` runs the same check first.
 
 Format and lint cover **owned** code only: files under `src/`, `include/` and `tests/` (vendored code under

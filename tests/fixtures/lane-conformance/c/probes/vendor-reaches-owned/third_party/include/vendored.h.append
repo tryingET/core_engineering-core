@@ -1,0 +1,2 @@
+#define HELPER_HEADER "../../tests/helper.h"
+#include HELPER_HEADER

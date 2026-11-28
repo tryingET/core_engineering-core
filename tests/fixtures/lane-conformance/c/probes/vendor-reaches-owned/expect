@@ -1,2 +1,2 @@
-# expect: tidy relative #include hides
-# expect: justfile-ci relative #include hides
+# expect: tidy bugprone-suspicious-string-compare: tests/helper.h (byte
+# expect: justfile-ci bugprone-suspicious-string-compare: tests/helper.h (byte

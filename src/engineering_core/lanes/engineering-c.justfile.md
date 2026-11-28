@@ -24,7 +24,7 @@ recipes are a valid realization).
 - `just doctor` — print pinned tool, compiler and library versions (`pkg-config --modversion`), and check
   source pins (for example `CUI_PIN` against the checkout); install nothing
 - `just fmt` / `just fmt-check` — `clang-format` over tracked `*.c` / `*.h`
-- `just lint` — `run-clang-tidy.py -p build-ci -quiet` with a checked-in `.clang-tidy`
+- `just lint` — the lane's `scripts/owned-tidy.py` with a checked-in `.clang-tidy`
 - `just build` — `cmake --preset ci && cmake --build --preset ci`
 - `just toolchain` — exact pinned versions; `just ci` runs it first
 - `just test` — `ctest --preset ci` (errors when no tests are found), then every name in
@@ -53,7 +53,7 @@ doctor:
     clang-tidy --version
     ${CC:-cc} --version
 
-# Exact pinned versions, whole lines; ctest and run-clang-tidy.py from the same install; the invoking just.
+# Exact pinned versions, whole lines; ctest from the same install as cmake; the invoking just.
 toolchain:
     cmake --version | head -n1 | grep -Fx 'cmake version 4.4.3'
     ctest --version | head -n1 | grep -Fx 'ctest version 4.4.3'
@@ -61,7 +61,6 @@ toolchain:
     ninja --version | grep -Eqx '1\.13\.2(\.git\..*)?'
     clang-format --version | grep -Fx 'clang-format version 22.1.8'
     clang-tidy --version | grep -Eq '^ *LLVM version 22\.1\.8$'
-    test "$(dirname "$(command -v run-clang-tidy.py)")" = "$(dirname "$(command -v clang-tidy)")"
     {{just_executable()}} --version | grep -Fx 'just 1.58.0'
 
 build:
@@ -89,10 +88,9 @@ fmt-check:
     test "$({{owned}} | tr -cd '\0' | wc -c)" -gt 0 || { echo 'no owned C sources under src/ include/ tests/'; exit 1; }
     {{owned}} | xargs -0 clang-format --dry-run --Werror
 
-# Owned TUs and headers only, anchored at the repo root with regex metacharacters escaped (a `+` in the path).
+# Apply warnings-as-errors by canonical diagnostic ownership, not include spelling.
 lint: build
-    python3 scripts/owned-includes.py
-    root=$(printf '%s' "$PWD" | sed 's/[][\.*^$+?(){}|]/\\&/g'); grep -Eq "\"file\": \"$root/(src|tests)/" build-ci/compile_commands.json || { echo 'no owned translation units'; exit 1; }; run-clang-tidy.py -p build-ci -quiet -header-filter "^$root/(include|src|tests)/" "^$root/(src|tests)/"
+    uv run --offline --script scripts/owned-tidy.py build-ci
 
 check: fmt-check lint test
 

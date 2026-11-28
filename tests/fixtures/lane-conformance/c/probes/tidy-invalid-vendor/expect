@@ -1,0 +1,2 @@
+# expect: tidy unsupported analyzer configuration
+# expect: justfile-ci unsupported analyzer configuration

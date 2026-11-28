@@ -1,0 +1,3 @@
+#ifdef __clang_analyzer__
+#error "unsupported analyzer configuration in vendor header"
+#endif
