@@ -59,6 +59,20 @@
       "category": "language-lane-pilot",
       "file": "engineering-monkeyc.md",
       "description": "Evidence-gated pilot lane for Garmin Connect IQ (Monkey C): SDK and device packs, signing, MTP sideloading, background/wake rules seen on a fenix 7S, crash logs, and evidence levels for on-watch claims."
+    },
+    {
+      "id": "bend2",
+      "kind": "lane",
+      "path": "src/engineering_core/lanes/engineering-bend2.md",
+      "load_when": [
+        "Writing, checking or proving Bend 2 (.bend) code, LAWS.bend or PROOF.bend",
+        "Provisioning or invoking Bend 2.0.40, bun bend2/main.ts or Lean v4.34.0 (--verdict)",
+        "Writing Bend 2 C/JS foreign effects, dlopen native bindings or bounded workers",
+        "Benchmarking or tuning Bend 2 parallel lets, GPU bangs (!) or +RTS runtime flags"
+      ],
+      "category": "language-lane-pilot",
+      "file": "engineering-bend2.md",
+      "description": "Evidence-gated pilot lane for Bend 2: Bend 2.0.40 and Lean v4.34.0 pinning, LAWS/PROOF/--verdict checking ladder, +RTS runtime flags, termination and affine rules, C/JS foreign effects, and CPU/GPU performance rules."
     }
   ],
   "disciplines": [],
