@@ -70,17 +70,17 @@ build:
 
 # Every name in tests/required-tests.txt must run and pass, in each preset.
 test: build
-    python3 scripts/required-tests.py build-ci
+    python3 scripts/required-tests.py ci build-ci
 
 sanitize:
     cmake --preset asan
     cmake --build --preset asan
-    python3 scripts/required-tests.py build-asan
+    python3 scripts/required-tests.py asan build-asan
 
 tsan:
     cmake --preset tsan
     cmake --build --preset tsan
-    python3 scripts/required-tests.py build-tsan
+    python3 scripts/required-tests.py tsan build-tsan
 
 fmt:
     {{owned}} | xargs -0 -r clang-format -i
@@ -89,9 +89,9 @@ fmt-check:
     test "$({{owned}} | tr -cd '\0' | wc -c)" -gt 0 || { echo 'no owned C sources under src/ include/ tests/'; exit 1; }
     {{owned}} | xargs -0 clang-format --dry-run --Werror
 
+# Owned TUs and headers only, anchored at the repo root with regex metacharacters escaped (a `+` in the path).
 lint: build
-    grep -Eq "\"file\": \"$PWD/(src|tests)/" build-ci/compile_commands.json || { echo 'no owned translation units'; exit 1; }
-    run-clang-tidy.py -p build-ci -quiet "^$PWD/(src|tests)/"
+    root=$(printf '%s' "$PWD" | sed 's/[][\.*^$+?(){}|]/\\&/g'); grep -Eq "\"file\": \"$root/(src|tests)/" build-ci/compile_commands.json || { echo 'no owned translation units'; exit 1; }; run-clang-tidy.py -p build-ci -quiet -header-filter "^$root/(include|src|tests)/" "^$root/(src|tests)/"
 
 check: fmt-check lint test
 

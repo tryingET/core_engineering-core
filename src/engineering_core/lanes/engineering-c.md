@@ -178,9 +178,13 @@ and name it in a comment when you introduce it. Pointers are to misegraph-kitche
   pin=$(cat CUI_PIN)
   case "$pin" in ''|*[!0-9a-f]*) echo "CUI_PIN is not a hex commit"; exit 1;; esac
   want=$(git -C "$CUI_DIR" rev-parse --verify --quiet "$pin^{commit}") || { echo "pin $pin not in $CUI_DIR"; exit 1; }
-  have=$(git -C "$CUI_DIR" rev-parse --verify --quiet HEAD) || { echo "$CUI_DIR is not a git checkout"; exit 1; }
+  # CUI_DIR must be the root of its own checkout: a subdirectory inherits an ancestor's git, `.git` is no work tree
+  top=$(git -C "$CUI_DIR" rev-parse --show-toplevel) || { echo "$CUI_DIR is not a git work tree"; exit 1; }
+  [ "$(cd "$CUI_DIR" && pwd -P)" = "$(cd "$top" && pwd -P)" ] || { echo "$CUI_DIR is inside $top, not its root"; exit 1; }
+  have=$(git -C "$CUI_DIR" rev-parse --verify --quiet HEAD) || { echo "$CUI_DIR has no HEAD"; exit 1; }
   [ "$want" = "$have" ] || { echo "CUI at $have, pinned $want"; exit 1; }
-  [ -z "$(git -C "$CUI_DIR" status --porcelain)" ] || { echo "CUI checkout has local changes"; exit 1; }
+  dirty=$(git -C "$CUI_DIR" status --porcelain) || { echo "git status failed in $CUI_DIR"; exit 1; }
+  [ -z "$dirty" ] || { echo "CUI checkout has local changes"; exit 1; }
   ```
 
   A source archive without git metadata is not acceptable unless its digest is pinned and verified.
@@ -328,43 +332,53 @@ ColumnLimit: 120
 ```yaml
 Checks: '-*,bugprone-*,clang-analyzer-*,-bugprone-easily-swappable-parameters,-bugprone-assignment-in-if-condition'
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*/(include|src)/.*'
 ```
+
+The header filter is passed by the tidy gate, anchored at the escaped repo root (`-header-filter`), because a
+relative pattern in `.clang-tidy` also matches `third_party/include/` and misses headers under `tests/`.
 
 **scripts/required-tests.py:**
 ```python
 #!/usr/bin/env python3
-"""Run CTest in BUILD_DIR and fail unless every name in tests/required-tests.txt ran and passed.
+"""Usage: required-tests.py PRESET BUILD_DIR. Run `ctest --preset PRESET` and fail unless every name in
+tests/required-tests.txt ran exactly once and passed.
 
-The report is produced fresh by this script, so a stale JUnit file can never vouch for a run. Names are
-matched exactly (parsed XML, no regex), the manifest must not be empty, and a DISABLED, skipped,
-renamed or missing test fails. Used by the ci, asan and tsan gates alike.
+The named test preset runs (its filters and environment apply), not a bare `ctest --test-dir`. The report
+is produced fresh in BUILD_DIR, so a stale JUnit file can never vouch for a run. Names are matched exactly
+(parsed XML, no regex), the manifest must not be empty, and a DISABLED, skipped, renamed, missing or
+ambiguous (registered twice, e.g. in a subdirectory) test fails. Used by the ci, asan and tsan gates alike.
 """
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-build = Path(sys.argv[1])
+if len(sys.argv) != 3:
+    sys.exit("usage: required-tests.py PRESET BUILD_DIR")
+preset, build = sys.argv[1], Path(sys.argv[2]).resolve()
 required = [n.strip() for n in Path("tests/required-tests.txt").read_text().splitlines() if n.strip()]
 if not required:
     sys.exit("tests/required-tests.txt names no tests")
 report = build / "required-tests.junit.xml"
 report.unlink(missing_ok=True)
-run = subprocess.run(["ctest", "--test-dir", str(build), "--no-tests=error", "--output-on-failure",
-                      "--output-junit", report.name])
+run = subprocess.run(["ctest", "--preset", preset, "--no-tests=error", "--output-on-failure",
+                      "--output-junit", str(report)])
 if run.returncode != 0:
-    sys.exit(f"ctest failed in {build} (exit {run.returncode})")
+    sys.exit(f"ctest --preset {preset} failed (exit {run.returncode})")
 if not report.is_file():
-    sys.exit(f"ctest wrote no report in {build}")
-cases = {c.get("name"): c for c in ET.parse(report).getroot().iter("testcase")}
+    sys.exit(f"ctest --preset {preset} wrote no report at {report}")
+cases: dict[str, list[ET.Element]] = {}
+for case in ET.parse(report).getroot().iter("testcase"):
+    cases.setdefault(case.get("name"), []).append(case)
 for name in required:
-    case = cases.get(name)
-    bad = case is None or case.get("status") != "run" or any(
-        case.find(tag) is not None for tag in ("failure", "error", "skipped"))
+    found = cases.get(name, [])
+    if len(found) > 1:
+        sys.exit(f"required test {name} is ambiguous in preset {preset}: {len(found)} cases")
+    bad = not found or found[0].get("status") != "run" or any(
+        found[0].find(tag) is not None for tag in ("failure", "error", "skipped"))
     if bad:
-        sys.exit(f"required test {name} did not run in {build}")
-print(f"{len(required)} required tests ran in {build}")
+        sys.exit(f"required test {name} did not run in preset {preset}")
+print(f"{len(required)} required tests ran in preset {preset}")
 ```
 
 **Quality gates:**
@@ -372,19 +386,20 @@ print(f"{len(required)} required tests ran in {build}")
 # toolchain
 cmake --version | head -n1 | grep -Fx 'cmake version 4.4.3' && ctest --version | head -n1 | grep -Fx 'ctest version 4.4.3' && [ "$(dirname "$(command -v ctest)")" = "$(dirname "$(command -v cmake)")" ] && ninja --version | grep -Eqx '1\.13\.2(\.git\..*)?' && clang-format --version | grep -Fx 'clang-format version 22.1.8' && clang-tidy --version | grep -Eq '^ *LLVM version 22\.1\.8$' && [ "$(dirname "$(command -v run-clang-tidy.py)")" = "$(dirname "$(command -v clang-tidy)")" ] && just --version | grep -Fx 'just 1.58.0'
 # build-test
-cmake --preset ci && cmake --build --preset ci && python3 scripts/required-tests.py build-ci
+cmake --preset ci && cmake --build --preset ci && python3 scripts/required-tests.py ci build-ci
 # sanitizers
-cmake --preset asan && cmake --build --preset asan && python3 scripts/required-tests.py build-asan
+cmake --preset asan && cmake --build --preset asan && python3 scripts/required-tests.py asan build-asan
 # tsan
-cmake --preset tsan && cmake --build --preset tsan && python3 scripts/required-tests.py build-tsan
+cmake --preset tsan && cmake --build --preset tsan && python3 scripts/required-tests.py tsan build-tsan
 # fmt
 [ "$(git ls-files -z --cached --others --exclude-standard -- 'src/*.[ch]' 'include/*.[ch]' 'tests/*.[ch]' | tr -cd '\0' | wc -c)" -gt 0 ] || { echo 'no owned C sources under src/ include/ tests/'; exit 1; }; git ls-files -z --cached --others --exclude-standard -- 'src/*.[ch]' 'include/*.[ch]' 'tests/*.[ch]' | xargs -0 clang-format --dry-run --Werror
 # tidy
-cmake --preset ci >/dev/null && { grep -Eq "\"file\": \"$PWD/(src|tests)/" build-ci/compile_commands.json || { echo 'no owned translation units'; exit 1; }; } && run-clang-tidy.py -p build-ci -quiet "^$PWD/(src|tests)/"
+root=$(printf '%s' "$PWD" | sed 's/[][\.*^$+?(){}|]/\\&/g') && cmake --preset ci >/dev/null && { grep -Eq "\"file\": \"$root/(src|tests)/" build-ci/compile_commands.json || { echo 'no owned translation units'; exit 1; }; } && run-clang-tidy.py -p build-ci -quiet -header-filter "^$root/(include|src|tests)/" "^$root/(src|tests)/"
 ```
 
-Every test gate runs `scripts/required-tests.py` on its own build, so a test disabled only under a
-sanitizer, renamed, skipped or missing fails that preset; the script writes a fresh JUnit report each time
+Every test gate runs `scripts/required-tests.py` with its own test preset (`ctest --preset`, so the preset's
+filters and environment apply), so a test disabled or excluded only under a sanitizer, renamed, skipped,
+missing or registered twice fails that preset; the script writes a fresh JUnit report each time
 and chains on configure and build succeeding (`&&`), so a failed configure can never pass on an old report.
 The toolchain gate matches whole version lines (`4.4.30` or `1.58.01` do not pass), checks that `ctest` and
 `run-clang-tidy.py` come from the same pinned install as `cmake` and `clang-tidy`, and the reference
@@ -395,7 +410,8 @@ Format and lint cover **owned** code only: files under `src/`, `include/` and `t
 "nothing checked" is never reported as clean. The tidy gate reconfigures first so a source added since the
 last configure is not skipped. Keep `build-*/` in `.gitignore`. `scripts/lane-conformance.py c` runs these
 gates, plus the Justfile addendum's `just ci`, on a fixture project with must-fail probes at every
-engineering-core release (with GCC, and with `CC=clang`).
+engineering-core release, under the ambient `CC` only; run it again with `CC=clang` (or `CC=gcc`) before
+changing this lane, since the release script does not cover the second compiler.
 
 ## Contract surface for repo adoption
 

@@ -1,0 +1,2 @@
+# expect: build-test required test demo_test is ambiguous
+# expect: justfile-ci required test demo_test is ambiguous

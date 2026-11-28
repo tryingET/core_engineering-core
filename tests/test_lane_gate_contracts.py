@@ -231,17 +231,22 @@ class CLaneFeature(unittest.TestCase):
         self.assertRegex(self.justfile, r"(?m)^ci: toolchain\b")
 
     def test_scenario_required_tests_must_have_run_in_every_preset(self) -> None:
-        for gate, build in (("build-test", "build-ci"), ("sanitizers", "build-asan"), ("tsan", "build-tsan")):
+        runs = (("build-test", "ci", "build-ci"), ("sanitizers", "asan", "build-asan"), ("tsan", "tsan", "build-tsan"))
+        for gate, preset, build in runs:
             cmd = self.command(gate)
             # chained, so a failed configure or build can never pass on an old report
-            self.assertIn(f"&& python3 scripts/required-tests.py {build}", cmd)
+            self.assertIn(f"&& python3 scripts/required-tests.py {preset} {build}", cmd)
             self.assertNotIn(";", cmd)
+            self.assertIn(f"required-tests.py {preset} {build}", self.justfile)
         script = self.blocks.get("scripts/required-tests.py", "")
         self.assertIn("unlink(missing_ok=True)", script)  # fresh report
         self.assertIn("names no tests", script)  # empty manifest fails
         self.assertIn("ET.parse", script)  # exact names, no regex
-        for build in ("build-ci", "build-asan", "build-tsan"):
-            self.assertIn(f"required-tests.py {build}", self.justfile)
+        # the named test preset runs, so its filters and environment apply
+        self.assertIn('"--preset", preset', script)
+        self.assertNotIn('"--test-dir"', script)
+        # a second registration of a required name (e.g. in a subdirectory) is refused
+        self.assertIn("is ambiguous", script)
 
     def test_scenario_fmt_and_tidy_cover_owned_code_and_refuse_empty_input(self) -> None:
         for gate in ("fmt", "tidy"):
@@ -281,6 +286,11 @@ class CLaneFeature(unittest.TestCase):
 
     def test_scenario_tidy_runs_c_checks_not_cpp_modernize(self) -> None:
         tidy = self.blocks.get(".clang-tidy", "")
+        # a relative header filter also matches third_party/include and misses tests/: the gate anchors it
+        self.assertNotIn("HeaderFilterRegex", tidy)
+        self.assertIn('-header-filter "^$root/(include|src|tests)/"', self.command("tidy"))
+        self.assertIn('-header-filter "^$root/(include|src|tests)/"', self.justfile)
+        self.assertIn("rev-parse --show-toplevel", self.doc)  # CUI_DIR must be its checkout's root
         self.assertIn("WarningsAsErrors", tidy)
         self.assertIn("clang-analyzer-*", tidy)
         self.assertNotIn("modernize", tidy)

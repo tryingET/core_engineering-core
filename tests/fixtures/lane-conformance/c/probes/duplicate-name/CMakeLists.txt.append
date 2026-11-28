@@ -1,0 +1,3 @@
+set_tests_properties(demo_test PROPERTIES DISABLED TRUE)
+# A passing test of the same name in a subdirectory must not stand in for the disabled one.
+add_subdirectory(dup)

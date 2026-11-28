@@ -1,0 +1,2 @@
+// expect: tidy bugprone-suspicious-string-compare
+// expect: justfile-ci bugprone-suspicious-string-compare
