@@ -1,7 +1,7 @@
 # ---
 # summary: "Offline scenarios for non-ts lanes: each lane declares executable Quality gates and pinned config blocks, and its prose never contradicts them."
 # read_when:
-#   - "Changing the Quality gates, config blocks, or command guidance of the rust, py, go, cpp, elixir, or common-lisp lanes or their Justfile addenda."
+#   - "Changing the Quality gates, config blocks, or command guidance of the rust, py, go, c, cpp, elixir, or common-lisp lanes or their Justfile addenda."
 #   - "Registering another lane in scripts/lane-conformance.py."
 # ---
 
@@ -202,6 +202,69 @@ class PyLaneFeature(unittest.TestCase):
         self.assertNotIn("(module paths don't work)", self.doc)
         self.assertIn("uv run python --version", self.justfile)
         self.assertIn("uv run ty check", self.justfile)
+
+
+class CLaneFeature(unittest.TestCase):
+    """Feature: a repo following the c lane builds ISO C (no GNU dialect), with warnings, ASan/UBSan and TSan that bite."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.doc = lane_text("engineering-c.md")
+        cls.addendum = lane_text("engineering-c.justfile.md")
+        cls.blocks = HARNESS.labeled_blocks(cls.doc)
+        cls.gates = dict(HARNESS.quality_gates(cls.doc))
+        cls.presets = HARNESS.json.loads(cls.blocks.get("CMakePresets.json", "{}"))
+        cls.justfile = HARNESS.labeled_blocks(cls.addendum).get("Justfile", "")
+
+    def command(self, gate: str) -> str:
+        self.assertIn(gate, self.gates, f"missing gate {gate}")
+        return self.gates[gate][-1]
+
+    def test_scenario_lane_declares_executable_gates(self) -> None:
+        for gate in ("toolchain", "build-test", "sanitizers", "tsan", "fmt", "tidy"):
+            self.command(gate)
+
+    def test_scenario_every_installed_tool_is_version_checked(self) -> None:
+        install = self.blocks.get("Tool install", "")
+        for tool in ("cmake", "ninja", "clang-format", "clang-tidy", "rust-just"):
+            pin = re.search(rf"\b{tool}==(\d+\.\d+\.\d+)", install)
+            self.assertIsNotNone(pin, f"Tool install must pin {tool}")
+            self.assertIn(pin.group(1), self.command("toolchain").replace("\\", ""), tool)
+
+    def test_scenario_iso_c_not_gnu_dialect(self) -> None:
+        ci = {p["name"]: p for p in self.presets["configurePresets"]}["ci"]["cacheVariables"]
+        self.assertIn(ci["CMAKE_C_STANDARD"], ("11", "17"))
+        self.assertEqual(ci["CMAKE_C_STANDARD_REQUIRED"], "ON")
+        # Without this, C_STANDARD 11 silently compiles as gnu11
+        self.assertEqual(ci["CMAKE_C_EXTENSIONS"], "OFF")
+        self.assertIn("-Wpedantic", ci["CMAKE_C_FLAGS"])
+        self.assertEqual(ci["CMAKE_COMPILE_WARNING_AS_ERROR"], "ON")
+
+    def test_scenario_sanitizers_compile_and_link_and_tsan_stands_alone(self) -> None:
+        configure = {p["name"]: p["cacheVariables"] for p in self.presets["configurePresets"]}
+        self.assertIn("-fsanitize=address,undefined", configure["asan"]["CMAKE_C_FLAGS"])
+        self.assertIn("-fsanitize=address,undefined", configure["asan"]["CMAKE_EXE_LINKER_FLAGS"])
+        self.assertIn("-fsanitize=thread", configure["tsan"]["CMAKE_C_FLAGS"])
+        self.assertIn("-fsanitize=thread", configure["tsan"]["CMAKE_EXE_LINKER_FLAGS"])
+        self.assertNotIn("address", configure["tsan"]["CMAKE_C_FLAGS"])
+        for test in self.presets["testPresets"]:
+            self.assertEqual(test["execution"]["noTestsAction"], "error", test["name"])
+
+    def test_scenario_tidy_runs_c_checks_not_cpp_modernize(self) -> None:
+        tidy = self.blocks.get(".clang-tidy", "")
+        self.assertIn("WarningsAsErrors", tidy)
+        self.assertIn("clang-analyzer-*", tidy)
+        self.assertNotIn("modernize", tidy)
+
+    def test_scenario_format_check_is_space_safe_and_never_reads_stdin(self) -> None:
+        self.assertIn("git ls-files -z", self.command("fmt"))
+        self.assertIn("xargs -0 -r", self.command("fmt"))
+
+    def test_scenario_reference_justfile_runs_tsan_in_ci(self) -> None:
+        self.assertTrue(self.justfile, "addendum needs a **Justfile:** block")
+        self.assertNotIn("$$", self.justfile)
+        self.assertRegex(self.justfile, r"(?m)^ci: .*\btsan\b")
+        self.assertIn("--preset", self.justfile)
 
 
 class CppLaneFeature(unittest.TestCase):

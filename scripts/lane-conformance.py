@@ -386,6 +386,13 @@ def prepare_cpp(lane: Lane, work: Path, doc_text: str) -> None:
     run(["git", "init", "-q"], work)
 
 
+def prepare_c(lane: Lane, work: Path, doc_text: str) -> None:
+    write_labeled_files(doc_text, work, ("CMakePresets.json", ".clang-format", ".clang-tidy"))
+    addendum = (LANES_DIR / "engineering-c.justfile.md").read_text(encoding="utf-8")
+    write_labeled_files(addendum, work, ("Justfile",))
+    run(["git", "init", "-q"], work)
+
+
 def prepare_elixir(lane: Lane, work: Path, doc_text: str) -> None:
     write_labeled_files(doc_text, work, ("mix.exs", ".tool-versions", "Dockerfile"))
     shutil.copy(lane.fixture / "mix.lock", work / "mix.lock")
@@ -485,6 +492,10 @@ def elixir_gates(doc_text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     return (*quality_gates(doc_text), docker_gate("elixir", "bin/my_app eval 'IO.puts(:release_ok)'"))
 
 
+def c_gates(doc_text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    return (*quality_gates(doc_text), ("justfile-ci", ("bash", "-o", "pipefail", "-c", "just ci")))
+
+
 def cpp_gates(doc_text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     return (*quality_gates(doc_text), ("justfile-ci", ("bash", "-o", "pipefail", "-c", "just ci")))
 FIXTURES = ROOT / "tests" / "fixtures" / "lane-conformance"
@@ -513,6 +524,16 @@ LANES: dict[str, Lane] = {
         prepare=prepare_from_blocks("my-system.asd", "scripts/check.lisp", "scripts/test.lisp"),
         gates=quality_gates,
         probe_suffix=".lisp",
+        probe_dir="src",
+    ),
+    "c": Lane(
+        lane_id="c",
+        doc=LANES_DIR / "engineering-c.md",
+        fixture=FIXTURES / "c",
+        tools=("uv", "git", "cc", "python3"),
+        prepare=prepare_c,
+        gates=c_gates,
+        probe_suffix=".c",
         probe_dir="src",
     ),
     "cpp": Lane(

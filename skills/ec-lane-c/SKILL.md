@@ -1,0 +1,203 @@
+---
+name: ec-lane-c
+description: "[ec-lane] C engineering lane: ISO C11/C17 with CMake, CTest, sanitizers, pinned format/lint tools, dependency pins, and the C design patterns of our native UI and worker code. Load when: Working in a repo or package whose selected engineering-core lane is c.; Choosing C tooling, flags, test/sanitizer gates, dependency pins, or C structural patterns (handles, workers, ownership)."
+---
+
+---
+summary: "C engineering lane: ISO C11/C17 with CMake, CTest, sanitizers, pinned format/lint tools, dependency pins, and the C design patterns of our native UI and worker code."
+read_when:
+  - "Working in a repo or package whose selected engineering-core lane is c."
+  - "Choosing C tooling, flags, test/sanitizer gates, dependency pins, or C structural patterns (handles, workers, ownership)."
+type: "guide"
+---
+
+# C lane — native UIs, libraries, tools, and effect shells
+
+Use this lane when C is the implementation language: immediate-mode native UIs on CUI and cui-kit,
+small native tools and libraries, C effects for other runtimes (for example Bend C effects), and
+embedded-style code that must stay ISO-portable. Use the `cpp` lane only when the code is C++.
+
+This lane was mined from our own C practice (cui-kit, contrib/CUI, misegraph-kitchen
+`apps/planner-desktop`, nodecode-scope viewer, security-watch UI, obsbot-control, workspace-studio);
+every rule below that is not a general C fact names the incident that taught it.
+
+## Purpose / when to use
+
+- Use C for native UIs on CUI/cui-kit, deterministic small binaries, stable C ABIs, FFI shells and
+  effects called from other languages, and code that must build with any conforming compiler.
+- Prefer a managed lane for web/API work and data plumbing; prefer `rust` for new memory-safety-critical
+  parsers of untrusted input unless an existing C codebase owns them.
+- C is a contract-heavy lane: explicit standard and extensions, explicit warnings, explicit
+  sanitizers, explicit dependency pins, and no ambient global tooling.
+
+## Applicable cross-language disciplines
+
+- `validation` and `testing`: command tiers, required-suite lists, sanitizer evidence.
+- `design-patterns`: the C structural patterns below are realizations of its lexicon; name the pattern
+  when you introduce one.
+- `security-privacy` and `dependency-governance`: untrusted input, subprocesses, vendored code, pins.
+- `service-api`: HTTP clients and FFI boundaries (idempotency, unknown outcomes, error codes).
+- `accessibility` and `design-system`: native UIs.
+- `observability`, `performance`, `documentation`, `release-package` when they apply.
+
+## Core toolchain and defaults
+
+- **Language:** ISO **C11** (`CMAKE_C_STANDARD 11`, `C_STANDARD_REQUIRED ON`). C17 when the repo records
+  it; C23 only with recorded compiler support. Upstream libraries may require less (CUI builds as C99 and
+  defers to a parent's standard).
+- **Extensions off:** `CMAKE_C_EXTENSIONS OFF`. With it on, `C_STANDARD 11` silently means `gnu11`, and
+  GNU-only code compiles until another compiler or `-Wpedantic` meets it (most of our C repos had it on;
+  planner design review, 2026-11).
+- **Compilers:** platform GCC or Clang. Code must compile with both; CI uses one, a second compiler is a
+  recommended extra job (CUI runs a separate Clang + sanitizer job).
+- **Build:** CMake (≥ 3.20) + Ninja; presets below. **Tests:** CTest. **Format:** clang-format.
+  **Lint:** clang-tidy from `compile_commands.json`. **Sanitizers:** ASan+UBSan always; TSan for code
+  that creates threads.
+
+## Warnings
+
+- Baseline: `-Wall -Wextra -Wpedantic`, warnings as errors in CI (`CMAKE_COMPILE_WARNING_AS_ERROR`).
+- `-Wpedantic` is what makes `C_EXTENSIONS OFF` bite: it rejected an empty variadic options macro
+  (`cui_segmented(ui, ..., &lay)` expanding `CUI__OPTS(type, )`), fixed by calling the `_ex` form with
+  `NULL` (planner G1, misegraph-kitchen `1ed4962`).
+- Prefer the `_ex` form or explicit options over relaxing warnings. If an exception is unavoidable
+  (`-Wno-missing-field-initializers`, `-Wno-unused-parameter` for CUI designated-initializer options
+  macros or callback tables), scope it to the UI target, never the core library or tests, and record it
+  in `docs/engineering.local.md`.
+- The flags apply to the repo's own targets; do not impose them on dependencies built with
+  `add_subdirectory` (use `EXCLUDE_FROM_ALL` and target-scoped options).
+
+## Testing
+
+- CTest is the outer runner. Run with `--no-tests=error` (or the preset's `noTestsAction: error`): plain
+  `ctest` exits 0 when nothing is registered.
+- Keep a **required-suite list** in CI and fail when a named suite is missing: a test registered before
+  `find_package(Python3)` shows as "Not Run", and an opt-in live test behind an env var silently returns
+  (misegraph-kitchen AK9400, AK9403, AK9412).
+- Assertions must survive release builds: use a `CHECK` macro that calls `abort()`, or `#undef NDEBUG`
+  before `<assert.h>` in tests.
+- Contract tests run against the real server or a hermetic fixture of it, not only against a fake that
+  answers `ok` to everything (planner `planner_live_contract`).
+- Label what a run proves: compile-only (for example a UI target CI cannot run), test, smoke
+  (headless screenshot), sanitizer. A green compile-only job is not test evidence.
+- Fake external tools by putting a fixture directory first on `PATH` from CTest (`ENVIRONMENT`), for
+  example a fake `wl-paste` that stalls, overflows, or exits 1 (planner `planner_g6_hardening`).
+- Untrusted parsers get truncation and seeded-mutation tests under ASan+UBSan (nodecode-scope `6631314`).
+
+## Sanitizers
+
+- ASan + UBSan (`-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all`) on every
+  test run in CI.
+- **TSan is required for any target that creates threads** (`-fsanitize=thread`, separate build). Worker
+  threads with queues, cancellation flags and result handoff are exactly where races hide.
+- Do not combine TSan with ASan in one build.
+- Sanitizer flags go to compile **and** link. If a runner cannot run a sanitizer (for example TSan on
+  a kernel with too much mmap randomization), report the gate as blocked, never as passed.
+
+## C design patterns (realizations of `disciplines/design-patterns.md`)
+
+These are the patterns our C code converged on. Use one when its problem is present, not by default,
+and name it in a comment when you introduce it. Pointers are to misegraph-kitchen
+`apps/planner-desktop/src` unless stated.
+
+- **Opaque handle + create/destroy** (Facade): `typedef struct kitchen_api kitchen_api;` in the header,
+  the struct only in the `.c`; every `*_create` has one `*_destroy` that joins threads and frees all owned
+  memory. Callers never see fields they could misuse.
+- **Worker thread + bounded queue + result handoff** (Active Object / Producer-Consumer): one mutex,
+  one condition variable, a fixed-capacity command ring and a result ring (`kitchen_api.c`); the UI thread
+  only enqueues and polls. A queue that is full refuses (returns `false`) instead of blocking;
+  shutdown signals, joins, then frees. Coalesce reads (one refresh pending), never writes. A full
+  *result* ring must not drop a completion silently: at saturation the planner currently drops results
+  (`kitchen_api.c`, worker loop), which is a known defect, not the pattern.
+- **Event loop + wakeup, never block the frame** (Event Loop / Reactor): long or uncertain calls (HTTP,
+  subprocesses such as `wl-paste`, file I/O) run on a worker; the UI polls results each frame and asks for
+  a wakeup while work is in flight (`cui_request_wakeup`). A 1–3 s clipboard read on the UI thread froze
+  the window (AK9407).
+- **Cooperative cancellation**: an `atomic_bool` read by the transfer's progress callback; reset at the
+  start of each job so a cancel never leaks into the next one; a job not yet started is dropped with a
+  "cancelled" result (`planner_inbox.c`).
+- **Command as data** (Command): build an `api_cmd` value, then execute it elsewhere; the builder is pure.
+- **Functional core, thin UI shell**: every decision (what to send, whether to refuse, which state to keep)
+  lives in pure functions in a core library that tests link without the UI (`planner_actions.c`,
+  `planner_inbox_apply_result`); `main.c` only wires keys and buttons. CI then tests the decisions even
+  when it cannot build the UI.
+- **Result struct with an outcome taxonomy**: return `ok` plus a machine code and a human reason; for I/O
+  distinguish *done / not sent / unknown / cancelled*. A timeout after connecting is **unknown**, never
+  "failed": reporting it as failed invited a retry that created a duplicate (AK9407). Pair unknown
+  outcomes with an idempotency key the caller keeps.
+- **Fail closed, never silently**: set a default refusal message before any early return; every refused
+  action surfaces its reason (`execute_cmd`, `dispatch_or_explain`).
+- **Fit or refuse** for fixed buffers: copy an identifier only when it fits whole; mark a list that did
+  not fit as overflowed and refuse to write it back. Truncating ids or lists and writing them back silently
+  dropped people from a plan (AK9403). `snprintf` truncation is a bug unless the text is display-only.
+- **Ownership by move**: a struct that carries heap memory has one `*_free`; handing it over is a struct
+  copy followed by zeroing the source ("taker owns"); `*_free` on a zeroed struct is a no-op.
+- **Precondition guard**: a write that depends on what the user saw carries that revision; the guard is
+  in the queue, not only in the UI (`needs_plan_revision`).
+- **Modifier-safe input** (CUI): pane action keys read through a helper that requires no modifiers, because
+  `cui_key_pressed` also fires for Alt+1, the layout switch (AK9403); enforce it with a source check test.
+- **Options-struct macro over an `_ex` function** (CUI idiom): `cui_x(ui, ..., .opt = v)` wraps
+  `cui_x_ex(ui, ..., &opts)`; under `-Wpedantic` call the `_ex` form when there are no options.
+
+## Security / untrusted input
+
+- Parse untrusted bytes with explicit caps: input size, depth, string length, element count, before
+  recursing. A hand-written parser (for example a minimal JSON reader) needs an owner and fuzz/mutation
+  tests; "zero dependency" is not a correctness argument.
+- Spawn subprocesses with `posix_spawnp` and an argv array, never through a shell; close or `CLOEXEC`
+  pipes, bound runtime and output size, kill and reap on timeout.
+- Use `CURLOPT_NOSIGNAL` in threaded libcurl code; bound connect time and stall (`LOW_SPEED_LIMIT/TIME`)
+  rather than a total timeout that a large upload can exceed.
+- Random keys come from the OS (`/dev/urandom` or `getrandom`), never `rand()`.
+
+## Dependency management
+
+- Prefer libc, POSIX, and platform packages (libcurl, pthreads, SDL2) found with `find_package` /
+  `pkg-config`, with minimum versions checked in `just doctor`.
+- Pin every source dependency to an immutable commit and **verify** it: a variable that locates a checkout
+  (`CUI_DIR`, `CUI_KIT_DIR`, an ambient sibling, `add_subdirectory`) is a locator, not a pin. cui-kit
+  records CUI in `CUI_PIN` (moved only by its sync recipe, one commit per bump), but its CMake does not
+  check that the checkout matches; add a `just doctor`/CI check comparing `git -C "$CUI_DIR" rev-parse HEAD`
+  with the pin. Consumers of cui-kit need the same for cui-kit.
+- Vendored third-party code lives under `third_party/` with its license and source recorded.
+- Before adding a dependency, record the same supply-chain facts the `cpp` lane lists.
+
+## Project skeleton
+
+```text
+CMakeLists.txt
+CMakePresets.json
+include/<project>/        # public headers (libraries)
+src/                      # implementation; core library separate from the UI executable
+tests/                    # CTest executables; fixtures/bin for fake tools
+docs/engineering.local.md
+policy/engineering-lane.json
+.clang-format
+.clang-tidy
+Justfile
+```
+
+## Validation commands
+
+Repo-local wrappers come first. The lane's default surface is CMake presets plus pinned tools (the same
+pinned PyPI wheels as the `cpp` lane); the compiler comes from the platform.
+
+**Tool install:**
+```bash
+uv tool install cmake==4.4.3
+uv tool install ninja==1.13.2
+uv tool install clang-format==22.1.8
+uv tool install clang-tidy==22.1.8
+uv tool install rust-just==1.58.0
+```
+
+**CMakePresets.json:**
+```json
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "ci",
+
+
+[projected skill truncated; read the full doc in engineering-core]

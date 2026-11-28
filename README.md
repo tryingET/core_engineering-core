@@ -48,6 +48,7 @@ Slash commands were removed because they duplicated the skill/CLI, increased cog
 - `lanes/engineering-ts.frontend.md` — conditional frontend application addendum
 - `lanes/engineering-pi-ts.md` — Node/npm lane for pi extension packages
 - `lanes/engineering-go.md` — Go lane
+- `lanes/engineering-c.md` — C lane (ISO C11/C17, CUI/cui-kit native UIs, C effects)
 - `lanes/engineering-cpp.md` — C++ lane
 - `lanes/engineering-rust.md` — Rust lane
 - `lanes/engineering-rust.build-graph.md` — conditional Buck2/Bazel/build-graph acceleration addendum for Rust
@@ -81,6 +82,7 @@ Slash commands were removed because they duplicated the skill/CLI, increased cog
 - `ts + ts-frontend`: general TypeScript lane plus frontend application addendum; do not use `ts-frontend` alone
 - `pi-ts`: TypeScript lane for pi extension package repos (Node 22 + npm + release-check/release-please)
 - `go`: Go lane
+- `c`: C lane: ISO C11 with extensions off, `-Wpedantic` warnings as errors, ASan/UBSan plus TSan for threaded code, verified source pins, and C structural patterns (opaque handles, workers, functional core / thin UI, outcome taxonomy)
 - `cpp`: C++ lane; use CUDA addendum only for CUDA/GPU work
 - `rust`: Rust lane
 - `rust + rust-build-graph`: Rust lane plus evidence-gated Buck2/Bazel/build-graph acceleration addendum; do not use `rust-build-graph` alone
@@ -123,6 +125,7 @@ local-first app   -> lane(s) + local-first-data + security-privacy + validation 
 service/API       -> lane(s) + service-api + validation + testing + observability + security-privacy + dependency-governance + specification-and-dsls
 AI/ML feature     -> lane(s) + ai-ml + data-governance + validation + testing + observability + security-privacy + performance
 data-heavy system -> lane(s) + data-governance + domain-modeling + validation + testing + security-privacy
+native UI (C)     -> c + design-patterns + accessibility + design-system + validation + testing + security-privacy
 native/GPU tool   -> cpp/rust + validation + testing + observability + security-privacy + performance (+ ai-ml or the C++ CUDA addendum when relevant)
 released package  -> lane(s) + release-package + validation + testing + dependency-governance + security-privacy
 docs/generated UI -> lane(s) + documentation + accessibility + design-system + specification-and-dsls

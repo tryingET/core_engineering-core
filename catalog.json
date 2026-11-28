@@ -80,6 +80,20 @@
       "description": "Go ecosystem tooling, CLI/service, and validation guidance."
     },
     {
+      "id": "c",
+      "kind": "lane",
+      "path": "src/engineering_core/lanes/engineering-c.md",
+      "load_when": [
+        "C implementation",
+        "CUI / cui-kit native UI",
+        "C library or tool",
+        "C effect / FFI shell"
+      ],
+      "category": "language-lane",
+      "file": "engineering-c.md",
+      "description": "ISO C11/C17 tooling, sanitizer (incl. TSan) and pin guidance, plus the C structural patterns of our native UI and worker code."
+    },
+    {
       "id": "cpp",
       "kind": "lane",
       "path": "src/engineering_core/lanes/engineering-cpp.md",
