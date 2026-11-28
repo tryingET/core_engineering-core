@@ -155,7 +155,7 @@ mise/asdf read `.tool-versions`, and CI's `erlef/setup-beam` can read it with `v
 **Quality gates:**
 ```bash
 # toolchain
-elixir --version | grep -F 'Elixir 1.20.2 (compiled with Erlang/OTP 29)'
+elixir --version | grep -Fx 'Elixir 1.20.2 (compiled with Erlang/OTP 29)' && elixir -e 'pin = "29.0.5"; file = Path.join([to_string(:code.root_dir()), "releases", System.otp_release(), "OTP_VERSION"]); actual = String.trim(File.read!(file)); if actual != pin, do: raise("expected runtime OTP #{pin}, got #{actual} (#{file})")'
 # deps
 mix deps.get --check-locked
 # fmt
@@ -171,6 +171,8 @@ mix test
 # ci
 mix ci
 ```
+
+The `elixir --version` line identifies the compiler target major, not the runtime patch. Read `OTP_VERSION` under the root of the VM running Elixir; an absent release file or a different patch fails the gate.
 
 `scripts/lane-conformance.py elixir` runs these gates, plus `docker build --check` on the Dockerfile below, on a fixture app at every engineering-core release.
 

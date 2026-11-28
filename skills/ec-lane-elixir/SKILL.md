@@ -160,7 +160,7 @@ mise/asdf read `.tool-versions`, and CI's `erlef/setup-beam` can read it with `v
 **Quality gates:**
 ```bash
 # toolchain
-elixir --version | grep -F 'Elixir 1.20.2 (compiled with Erlang/OTP 29)'
+elixir --version | grep -Fx 'Elixir 1.20.2 (compiled with Erlang/OTP 29)' && elixir -e 'pin = "29.0.5"; file = Path.join([to_string(:code.root_dir()), "releases", System.otp_release(), "OTP_VERSION"]); actual = String.trim(File.read!(file)); if actual != pin, do: raise("expected runtime OTP #{pin}, got #{actual} (#{file})")'
 # deps
 mix deps.get --check-locked
 # fmt
@@ -176,6 +176,8 @@ mix test
 # ci
 mix ci
 ```
+
+The `elixir --version` line identifies the compiler target major, not the runtime patch. Read `OTP_VERSION` under the root of the VM running Elixir; an absent release file or a different patch fails the gate.
 
 `scripts/lane-conformance.py elixir` runs these gates, plus `docker build --check` on the Dockerfile below, on a fixture app at every engineering-core release.
 
@@ -273,10 +275,6 @@ The correct way to run tests in Elixir:
 ### **Phoenix / OTP Operational Defaults**
 
 - Prefer **Phoenix + Bandit** over building raw Plug stacks unless the repo is intentionally minimal.
-- Prefer **LiveView** before defaulting to SPA complexity for internal tools and workflow-heavy apps.
-- Prefer **Oban** for reliable async work before reaching for Redis-backed job systems.
-- Prefer **Req** at HTTP boundaries; wrap third-party integrations behind behaviours.
-- Prefer **umbrella apps** only when bounded subsystems truly have separate ownership or lifecycle. Do not split into umbrellas just to look “enterprisey.”
-- Prefer **runtime config** (`config/runtime.exs`) for deploy-time values and keep compile-tim
+- Prefer **LiveView** before defaulting to SPA complexity for inte
 
 [projected skill truncated; read the full doc in engineering-core]

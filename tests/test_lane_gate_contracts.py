@@ -398,8 +398,14 @@ class ElixirLaneFeature(unittest.TestCase):
     def test_scenario_toolchain_pins_agree(self) -> None:
         versions = dict(line.split() for line in self.blocks.get(".tool-versions", "").splitlines() if line.strip())
         elixir = versions["elixir"].split("-otp-")[0]
-        otp_major = versions["erlang"].split(".")[0]
+        otp = versions["erlang"]
+        otp_major = otp.split(".")[0]
         self.assertIn(f"Elixir {elixir} (compiled with Erlang/OTP {otp_major})", self.command("toolchain"))
+        # The compile-target major printed by --version cannot distinguish runtime patches.
+        gate = self.command("toolchain")
+        self.assertIn(":code.root_dir()", gate)
+        self.assertIn('System.otp_release(), "OTP_VERSION"', gate)
+        self.assertIn(f'pin = "{otp}"', gate)
         dockerfile = self.blocks.get("Dockerfile", "")
         self.assertIn(f"hexpm/elixir:{elixir}-erlang-{versions['erlang']}-", dockerfile)
 
