@@ -390,7 +390,7 @@ def prepare_cpp(lane: Lane, work: Path, doc_text: str) -> None:
 
 
 def prepare_c(lane: Lane, work: Path, doc_text: str) -> None:
-    write_labeled_files(doc_text, work, ("CMakePresets.json", ".clang-format", ".clang-tidy", "scripts/required-tests.py"))
+    write_labeled_files(doc_text, work, ("CMakePresets.json", ".clang-format", ".clang-tidy", "scripts/required-tests.py", "scripts/owned-includes.py"))
     addendum = (LANES_DIR / "engineering-c.justfile.md").read_text(encoding="utf-8")
     write_labeled_files(addendum, work, ("Justfile",))
     run(["git", "init", "-q"], work)

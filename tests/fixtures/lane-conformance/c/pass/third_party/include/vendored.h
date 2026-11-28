@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#include "../vendored_impl.h" /* vendor-internal ../ is the vendor's business */
+
 int vendored_zero(int unused);
 
 /* Upstream style with a clang-tidy finding: owned lint must not report vendored headers. */

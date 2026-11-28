@@ -1,0 +1,6 @@
+#ifndef VENDORED_IMPL_H
+#define VENDORED_IMPL_H
+
+#define VENDORED_IMPL 1
+
+#endif /* VENDORED_IMPL_H */

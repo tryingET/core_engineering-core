@@ -253,9 +253,14 @@ class CLaneFeature(unittest.TestCase):
         self.assertIn("ET.parse", script)  # exact names, no regex
         # the named test preset runs, so its filters and environment apply
         self.assertIn('"--preset", preset', script)
-        self.assertNotIn('"--test-dir"', script)
+        self.assertIn('["ctest", "--preset", preset', script)
         # a second registration of a required name (e.g. in a subdirectory) is refused
         self.assertIn("is ambiguous", script)
+        # uniqueness is checked on the unfiltered registration, before the preset's filters apply
+        self.assertIn('"--show-only=json-v1"', script)
+        # clang-tidy filters headers by spelled path, so relative includes are refused
+        self.assertIn("python3 scripts/owned-includes.py &&", self.command("tidy"))
+        self.assertIn("python3 scripts/owned-includes.py", self.justfile)
 
     def test_scenario_fmt_and_tidy_cover_owned_code_and_refuse_empty_input(self) -> None:
         for gate in ("fmt", "tidy"):

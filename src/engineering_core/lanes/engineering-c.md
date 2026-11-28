@@ -278,12 +278,14 @@ uv tool install rust-just==1.58.0
       "name": "asan",
       "configurePreset": "asan",
       "output": { "outputOnFailure": true },
+      "filter": { "exclude": { "label": "^no-asan$" } },
       "execution": { "noTestsAction": "error" }
     },
     {
       "name": "tsan",
       "configurePreset": "tsan",
       "output": { "outputOnFailure": true },
+      "filter": { "exclude": { "label": "^no-tsan$" } },
       "execution": { "noTestsAction": "error" }
     }
   ],
@@ -336,6 +338,43 @@ WarningsAsErrors: '*'
 
 The header filter is passed by the tidy gate, anchored at the escaped repo root (`-header-filter`), because a
 relative pattern in `.clang-tidy` also matches `third_party/include/` and misses headers under `tests/`.
+clang-tidy matches the header path as spelled, not the canonical file, so the gate first runs
+`scripts/owned-includes.py`: owned code reaches headers through include directories only (no `../`), and
+vendored code may use `../` among its own files but never to reach an owned header. Unrelated vendored
+sources are not judged. A label `no-asan` / `no-tsan` excludes a test the sanitizer cannot run from that
+preset; a required test so excluded fails the gate, even if a same-named test elsewhere still runs.
+
+**scripts/owned-includes.py:**
+```python
+#!/usr/bin/env python3
+"""Fail when an include spelling would hide a header's owner from clang-tidy's (spelled-path) header filter.
+
+Owned files (src/, include/, tests/) must not include through `../`. A vendored file may, among vendored
+files, but a `../` include that resolves into an owned directory is refused. Read errors are failures.
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+OWNED = ("src", "include", "tests")
+INCLUDE = re.compile(r'^\s*#\s*include\s*["<]([^">]*)[">]', re.MULTILINE)
+root = Path.cwd().resolve()
+listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.c", "*.h"],
+                        capture_output=True, check=True).stdout.decode().split("\0")
+bad = []
+for name in filter(None, listed):
+    owned = name.split("/", 1)[0] in OWNED
+    for spelled in INCLUDE.findall((root / name).read_text(encoding="utf-8", errors="strict")):
+        if ".." not in Path(spelled).parts:
+            continue
+        target = ((root / name).parent / spelled).resolve()
+        reaches_owned = target.is_relative_to(root) and target.relative_to(root).parts[:1] in [(d,) for d in OWNED]
+        if owned or reaches_owned:
+            bad.append(f"{name}: #include {spelled!r}")
+if bad:
+    sys.exit("relative #include hides the owner from lint; use include directories:\n" + "\n".join(bad))
+```
 
 **scripts/required-tests.py:**
 ```python
@@ -343,11 +382,13 @@ relative pattern in `.clang-tidy` also matches `third_party/include/` and misses
 """Usage: required-tests.py PRESET BUILD_DIR. Run `ctest --preset PRESET` and fail unless every name in
 tests/required-tests.txt ran exactly once and passed.
 
-The named test preset runs (its filters and environment apply), not a bare `ctest --test-dir`. The report
+Each required name must be registered exactly once in BUILD_DIR before any preset filter applies (else a
+filtered-out owned test could be replaced by a same-named one elsewhere). Then the named test preset runs (its filters and environment apply), not a bare `ctest --test-dir`. The report
 is produced fresh in BUILD_DIR, so a stale JUnit file can never vouch for a run. Names are matched exactly
 (parsed XML, no regex), the manifest must not be empty, and a DISABLED, skipped, renamed, missing or
 ambiguous (registered twice, e.g. in a subdirectory) test fails. Used by the ci, asan and tsan gates alike.
 """
+import json
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -359,6 +400,13 @@ preset, build = sys.argv[1], Path(sys.argv[2]).resolve()
 required = [n.strip() for n in Path("tests/required-tests.txt").read_text().splitlines() if n.strip()]
 if not required:
     sys.exit("tests/required-tests.txt names no tests")
+listing = subprocess.run(["ctest", "--test-dir", str(build), "--show-only=json-v1"], capture_output=True, text=True)
+if listing.returncode != 0:
+    sys.exit(f"ctest could not list tests in {build}: {listing.stderr.strip()}")
+registered = [t["name"] for t in json.loads(listing.stdout).get("tests", [])]
+for name in required:
+    if registered.count(name) != 1:
+        sys.exit(f"required test {name} is ambiguous in {build}: registered {registered.count(name)} times")
 report = build / "required-tests.junit.xml"
 report.unlink(missing_ok=True)
 run = subprocess.run(["ctest", "--preset", preset, "--no-tests=error", "--output-on-failure",
@@ -394,7 +442,7 @@ cmake --preset tsan && cmake --build --preset tsan && python3 scripts/required-t
 # fmt
 [ "$(git ls-files -z --cached --others --exclude-standard -- 'src/*.[ch]' 'include/*.[ch]' 'tests/*.[ch]' | tr -cd '\0' | wc -c)" -gt 0 ] || { echo 'no owned C sources under src/ include/ tests/'; exit 1; }; git ls-files -z --cached --others --exclude-standard -- 'src/*.[ch]' 'include/*.[ch]' 'tests/*.[ch]' | xargs -0 clang-format --dry-run --Werror
 # tidy
-root=$(printf '%s' "$PWD" | sed 's/[][\.*^$+?(){}|]/\\&/g') && cmake --preset ci >/dev/null && { grep -Eq "\"file\": \"$root/(src|tests)/" build-ci/compile_commands.json || { echo 'no owned translation units'; exit 1; }; } && run-clang-tidy.py -p build-ci -quiet -header-filter "^$root/(include|src|tests)/" "^$root/(src|tests)/"
+python3 scripts/owned-includes.py && root=$(printf '%s' "$PWD" | sed 's/[][\.*^$+?(){}|]/\\&/g') && cmake --preset ci >/dev/null && { grep -Eq "\"file\": \"$root/(src|tests)/" build-ci/compile_commands.json || { echo 'no owned translation units'; exit 1; }; } && run-clang-tidy.py -p build-ci -quiet -header-filter "^$root/(include|src|tests)/" "^$root/(src|tests)/"
 ```
 
 Every test gate runs `scripts/required-tests.py` with its own test preset (`ctest --preset`, so the preset's

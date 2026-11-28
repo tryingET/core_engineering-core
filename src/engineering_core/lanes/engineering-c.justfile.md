@@ -91,6 +91,7 @@ fmt-check:
 
 # Owned TUs and headers only, anchored at the repo root with regex metacharacters escaped (a `+` in the path).
 lint: build
+    python3 scripts/owned-includes.py
     root=$(printf '%s' "$PWD" | sed 's/[][\.*^$+?(){}|]/\\&/g'); grep -Eq "\"file\": \"$root/(src|tests)/" build-ci/compile_commands.json || { echo 'no owned translation units'; exit 1; }; run-clang-tidy.py -p build-ci -quiet -header-filter "^$root/(include|src|tests)/" "^$root/(src|tests)/"
 
 check: fmt-check lint test
