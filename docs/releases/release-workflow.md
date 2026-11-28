@@ -41,6 +41,18 @@ The lineage check verifies that all package/catalog/lock surfaces agree, the ver
 uv run python scripts/release-local.py verify --version <next-version>
 ```
 
+`verify` runs every stable lane's executable quality gates. Install the base toolchains at the versions in `.github/actions/lane-toolchains/action.yml` and the lane docs; selecting a project interpreter alone does not select its build frontend. CI sets its own paths. For an independent local proof with coexisting installations, set these roots **for this invocation** and run the same verifier:
+
+```bash
+# Each root is an already-provisioned distribution, not a PATH to an individual binary.
+EC_GO_ROOT=/path/to/pinned/go EC_OTP_ROOT=/path/to/pinned/otp \
+EC_ELIXIR_ROOT=/path/to/pinned/elixir EC_SBCL_ROOT=/path/to/pinned/sbcl-prefix \
+SBCL_HOME=/path/to/pinned/sbcl-runtime JAVA_HOME=/path/to/jdk-21 \
+scripts/with-release-toolchains.sh uv run python scripts/release-local.py verify
+```
+
+`EC_GO_ROOT` must supply both `go` and `gofmt` (for a Go-managed download, ask the selected Go tool for `go env GOROOT`). `EC_OTP_ROOT` supplies `erl`; the matching `EC_ELIXIR_ROOT` supplies `elixir` and `mix`. `SBCL_HOME` contains `sbcl.core`, and `JAVA_HOME` is a full JDK. Select trusted, verified installations, not arbitrary executables of the same name. On a workstation set `ENGINEERING_CORE_GRADLE_USER_HOME` to a writable build cache on the build volume. The wrapper downloads nothing and its environment ends with the command. It rejects missing tools before another installation on `PATH` can be used. The lane gates, **not** the directory names, verify versions. Other prerequisites (including Docker, Bun, Rust and uv) remain necessary. A fixture or hardware runtime unavailable on this host is not a pass.
+
 The verifier checks:
 
 - package, lock, stable catalog, packaged catalog, and import versions;
