@@ -21,6 +21,7 @@ type: "release-history"
 ### Fixed
 
 - The Python lane runs its lock update and gates with the pinned `uv` frontend, not whichever `uv` launched the outer verifier. The conformance fixture requests a copy across build/cache volumes; genuine configuration warnings still fail the gate.
+- The Elixir lane verifies the pinned OTP patch from the running VM, not just the OTP major in the Elixir compile banner.
 - Local release verification supports explicitly selected Go, BEAM, SBCL and JDK distributions without replacing system tools. See `docs/releases/release-workflow.md`.
 
 ## [0.12.2] - 2026-09-27
