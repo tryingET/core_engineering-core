@@ -1,0 +1,6 @@
+# The owned demo_test is excluded from the asan preset by label; a same-named test registered only under
+# ASan must not stand in for it.
+set_tests_properties(demo_test PROPERTIES LABELS no-asan)
+if(CMAKE_C_FLAGS MATCHES "-fsanitize=address")
+  add_subdirectory(dup)
+endif()
