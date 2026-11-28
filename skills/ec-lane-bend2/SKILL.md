@@ -29,8 +29,8 @@ promotion:
 - **Pin and verify Bend `2.0.40` (`v2.0.40`, `624dd9f4607cd29b0871a9b96d413bfb11e92f52`) on Bun.**
   Never run unpinned `bend` from `PATH` (`bend-native` ADR-0004). **A locator is not a verifier:**
   `misegraph-kitchen/.../build-bend.sh` (`5c02766`) checks `[ -f "$BEND_MAIN" ]` only
-  (`bend-native/tools/deps.sh` installs it). Gates must verify compiler identity **and** non-empty
-  `-o` outputs (`[ -s <out> ]`):
+  (`bend-native/tools/deps.sh` installs it). Gates run it via the addendum's `tools/bend.sh`
+  (pinned HEAD, clean tree) and check fresh, non-empty `-o` outputs:
   - **Source clone on Bun** (`bend-native/tools/deps.sh`, `paradee-bend/tools/prove.sh`): clone
     `bendlang/bend` at `v2.0.40`, assert `git -C <dir> rev-parse HEAD` ==
     `624dd9f4607cd29b0871a9b96d413bfb11e92f52`, and run `bun <dir>/bend2/main.ts`.
@@ -42,7 +42,7 @@ promotion:
   (`BendTorch/scripts/setup.sh`). Export `BEND_NO_TELEMETRY=1` (`BendTorch/Makefile`).
 - **Read `bend guide` and `bend base <Name>` first:** Python/Haskell/Bend 1 priors fail. Run
   `bend guide` (`effects`, `shaders`) and `bend base IO` on the pinned compiler (`bend-kit/AGENTS.md`,
-  `bend-cli/AGENTS.md`). Where guide and checker disagree, the checker wins.
+  `bend-cli/AGENTS.md`).
 - **No dot-directories in `.bend` imports:** stage cloned `.bend` sources under `build/deps/` or
   `build/vendor/`, never `.deps/` (`paradee-bend` ADR-0002, `tools/deps.sh`).
 - **BendHub pins and offline closure:** import hub packages as `name@a.b.c.d`, never `0x<hash>`
@@ -88,7 +88,7 @@ def Laws.add_zero(acc):
 ## Laws, proofs, and the checking ladder
 
 - **`LAWS.bend` is human-owned and non-empty.** Zero laws + `PROOF.bend` vacuously prints `ALL
-  PROOFS CHECK`; assert `[ "$(grep -c '^law ' LAWS.bend)" -ge "$MIN_LAWS" ]` (`MIN_LAWS >= 1`).
+  PROOFS CHECK`; count laws with the pinned parser (`tools/laws.ts`, not grep), `MIN_LAWS >= 1`.
   Never weaken a law or widen a tolerance (`bend-cli/AGENTS.md`, `BendTorch/CLAUDE.md`).
 - **Checking ladder by cost** (`bend-cli/AGENTS.md`, `BendTorch/Makefile`,
   `bend-native/tools/pkg/prove.sh`; timings source-observed on `bend-cli`):
@@ -165,13 +165,13 @@ def Laws.add_zero(acc):
   `BendTorch/CLAUDE.md`, `bend-cli/AGENTS.md`). Check `+RTS --threads 1 -RTS` vs `N` bit parity.
 - **GPU `!` bangs by backend (`bend2/main.ts:493-514`, `BendTorch/CLAUDE.md`):** device lanes have
   a 2,048-word stack (`bendlang/bend#1393`), loop error polling (`4–20x` on tiny bodies, `#1776`),
-  and 128-lane leaf permutation (`#1780`). On **Linux/CUDA**, missing `nvrtc.h` silently falls back
-  to CPU—assert `ldd <bin> | grep -q libnvrtc` (`BendTorch/Makefile`); **macOS/Metal** uses `-DBEND_METAL=1`.
+  and 128-lane leaf permutation (`#1780`). Linked `libnvrtc` is no device proof: force
+  `+RTS --gpu on -RTS` on an executed bang (macOS/Metal: `-DBEND_METAL=1`).
 - **Data layout and C byte loops:** `Array` `get`/`set` are O(1) on a flat block; matching
   `ALeaf`/`ANode` copies halves (`BendTorch/CLAUDE.md`). `String` (`base.bend:73`) has one cell per
   `Char` (`File.read_at`: one `List<U32>` cell per byte); in `bend-kit`, `Array` measured `9–270x`
   faster than `String` (`bytes` bench) and C effects `~100x` faster on byte loops (`AGENTS.md:50`).
-  Use `bunx bend-lint` as advisory (`BendTorch/Makefile`) and check `-o x.c` refcounts (`bend-cli/AGENTS.md`).
+  Use a lockfile-pinned local `bend-lint` as advisory (`BendTorch/Makefile`) and check `-o x.c` refcounts (`bend-cli/AGENTS.md`).
 
 ## Conditionally loaded addenda
 

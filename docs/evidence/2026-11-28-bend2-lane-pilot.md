@@ -49,7 +49,7 @@ Owner promotion procedure: `docs/content-lifecycle.md#pilot-to-stable`
   `bend-cli/AGENTS.md`, `bend-cli/tools/lawcheck.sh`, `bend-cli/tools/perlaw.sh`,
   `bend-kit/AGENTS.md`, `BendTorch/Makefile`, `bend-native/tools/pkg/prove.sh`,
   `paradee-bend/tools/prove.sh`, plus AK review `#23750` (0-law `LAWS.bend` vacuously prints
-  `ALL PROOFS CHECK`, requiring an explicit `grep -c '^law '` floor).
+  `ALL PROOFS CHECK`, requiring a parsed law floor, `tools/laws.ts`; a `grep '^law '` floor is fooled by strings and misses indented/tabbed laws).
 - **Pure core / effect shell and keeping `main.bend`, `@unsafe`, and `.c`/`.js` effects out of
   `LAWS`/`PROOF` (`bendlang/bend#1558`):** `bend-cli/AGENTS.md` & `run.bend`,
   `bend-native/docs/engineering.local.md` & `tools/pkg/prove.sh`, `paradee-bend/tools/prove.sh`,
@@ -89,7 +89,8 @@ Executed under `/data/ai-society-scratch/` against `bun 1.4.4`, `bend 2.0.40`
 | Checking ladder (1/3) | `bun main.ts LAWS.bend --check-only` (2 open laws) | Exited `rc=1`: `SOME PROOFS FAIL` / `Error: 2 TODOs found.` |
 | Checking ladder (2/3) | `bun main.ts PROOF.bend --check-only` (2 proved laws) | `ALL PROOFS CHECK` (`Use --verdict for mathematical validity.`) |
 | Checking ladder (3/3) | `bun main.ts PROOF.bend --verdict` | `ALL PROOFS CHECK` |
-| Vacuous 0-law control | `empty_laws.bend` (`import Base` only) + `empty_proof.bend` | Both `--check-only` and `--verdict` printed `ALL PROOFS CHECK` (proving why `[ "$(grep -c '^law ' LAWS.bend)" -ge 1 ]` is mandatory) |
+| Vacuous 0-law control | `empty_laws.bend` (`import Base` only) + `empty_proof.bend` | Both `--check-only` and `--verdict` printed `ALL PROOFS CHECK` (proving why the parsed `tools/laws.ts` floor, `MIN_LAWS >= 1`, is mandatory) |
+| Review round 2 controls (AK9420 #23755, CPU, `624dd9f4`) | addendum `tools/{bend,check,laws,guards}` blocks on positive/plural/indented/tab/empty/string/wrongtype laws; `MIN_LAWS=0`/`x`; `@unsafe`, indented foreign import, missing core; `+RTS` clean/bare/`echo +RTS; ./app --threads 4`/`--RTS`/continuation/`--gpu=on`; edited, subdir and `.git` compiler trees | positive/plural/indented/tab rc0; empty/string/wrongtype/MIN_LAWS 0,x rc1; impure and missing core rc1; RTS bare/two-command/`--gpu=on` rc1, clean/`--RTS`/continuation rc0; edited/subdir/.git tree rc1, clean copy rc0. GPU unproven (no device run) |
 | Positive control: unchanged 1st arg | `def keep_first(+step: U32, n: Nat)` recursing on `keep_first(step, p)` | Passed both `--check-only` and `--verdict` (`ALL PROOFS CHECK`) |
 | Positive control: two `.c` files | `def A.get` (`effs/a.c` -> `10`) + `def B.get` (`effs/b.c` -> `32`) in one module | Native binary built and printed `42` (per-def selection in `comp.ts:2667`) |
 | Native + JS `#ifdef CID` & `+RTS` | `shell.bend -o app` & `-o app.js` (unused `Host.unused` guarded by `#ifdef CID(Host.unused)`) | `./app +RTS --threads 1 -RTS` -> `threads=1 ans=42`; `+RTS --threads 4 -RTS` -> `threads=4 ans=42`; `bun app.js +RTS --threads 1 -RTS` -> `threads=1 ans=42` |
