@@ -91,7 +91,8 @@ Purity is judged on Bend code with comments and string contents removed (a comme
 while a quoted `import "x.c"` stays visible as a foreign import.
 
 +RTS scan: shell-ish automation (Justfile, Makefile, *.sh, *.mk, *.yml/*.yaml under scripts/ tools/ tests/
-.github/), tokenized per command with backslash continuations joined. Only Bend app invocations are
+.github/), tokenized per command with backslash continuations joined; Make recipe prefixes (@ + -) and YAML
+`run:` / `- ` step prefixes are stripped first. Only Bend app invocations are
 judged: a program under build/ or dist/ (the lane's output dirs), directly or via bun/node. There
 --threads/--gpu must sit between +RTS and -RTS; after --RTS they are the program's own arguments.
 """
@@ -169,6 +170,9 @@ for path in files:
             continue
         for cmd in commands(tokens):
             words = [w for w in cmd if not re.match(r"^\w+=", w)] or [""]
+            while words[0] in ("-", "run:", "-run:") and len(words) > 1:
+                words = words[1:]  # YAML list item / `run:` step
+            words[0] = words[0].lstrip("@+-")  # Make recipe prefixes @ + -
             args = words[2:] if words[0] in ("bun", "node") and len(words) > 1 and APP.match(words[1]) else (
                 words[1:] if APP.match(words[0]) else None)
             if args is None:
