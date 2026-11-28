@@ -145,37 +145,32 @@ class CatalogPilotTests(unittest.TestCase):
                 )
 
     def test_bend2_guards_fail_closed(self) -> None:
-        """The addendum's tools/guards.py, run as written: purity and +RTS command-boundary controls."""
+        """The addendum's tools/guards.py, run as written: +RTS command-boundary controls (purity uses the pinned compiler in the CPU probe)."""
         import subprocess
         import tempfile
 
         just_doc = (REPO_ROOT / "src" / "engineering_core" / "lanes" / "engineering-bend2.justfile.md").read_text("utf-8")
         guards = re.search(r"\*\*tools/guards\.py:\*\*\n```python\n(.*?)```", just_doc, re.S).group(1)
         cases = {
-            "clean": ("import Base\n", "./build/app +RTS --threads 1 -RTS\n", 0),
-            "continued": ("import Base\n", "./build/app +RTS \\\n  --threads 1 -RTS\n", 0),
-            "program-args": ("import Base\n", "./build/app --RTS --threads 4\n", 0),
-            "other-program": ("import Base\n", "rg --threads 1 needle fixtures\n", 0),
-            "bare": ("import Base\n", "./build/app --threads 4\n", 1),
-            "bare-js": ("import Base\n", "X=1 bun dist/app.mjs --gpu=on\n", 1),
-            "two-commands": ("import Base\n", "echo +RTS; ./build/app --threads 4\n", 1),
-            "comment-and-string": ('# Keep @unsafe outside the pure core.\ndef s() -> String:\n  "@unsafe # import \\"x.c\\""\ndef c() -> Char:\n  \'"\'\n', "true\n", 0),
-            "unsafe": ("@unsafe\n", "true\n", 1),
-            "unsafe-after-char": ("def c() -> Char:\n  '#'\n@unsafe\n", "true\n", 1),
-            "indented-foreign": ('def Native.get() -> IO(U32):\n  import "./worker.c"\n', "true\n", 1),
-            "no-core": (None, "true\n", 1),
+            "clean": ("tools/run.sh", "./build/app +RTS --threads 1 -RTS\n", 0),
+            "continued": ("tools/run.sh", "./build/app +RTS \\\n  --threads 1 -RTS\n", 0),
+            "program-args": ("tools/run.sh", "./build/app --RTS --threads 4\n", 0),
+            "other-program": ("tools/run.sh", "rg --threads 1 needle fixtures\n", 0),
+            "bare": ("tools/run.sh", "./build/app --threads 4\n", 1),
+            "bare-js": ("tools/run.sh", "X=1 bun dist/app.mjs --gpu=on\n", 1),
+            "two-commands": ("tools/run.sh", "echo +RTS; ./build/app --threads 4\n", 1),
+            "make-recipe": ("Makefile", "test:\n\t@./build/app --threads 4\n", 1),
+            "yaml-run": (".github/workflows/ci.yml", "- run: ./build/app --gpu on\n", 1),
+            "yaml-bracketed": (".github/workflows/ci.yml", "- run: ./build/app +RTS --gpu off -RTS\n", 0),
         }
-        for name, (core, script, want) in cases.items():
+        for name, (filename, script, want) in cases.items():
             with tempfile.TemporaryDirectory() as tmp, self.subTest(name):
                 root = Path(tmp)
-                (root / "src").mkdir()
                 (root / "tools").mkdir()
                 (root / "tools" / "guards.py").write_text(guards, "utf-8")
-                (root / "tools" / "run.sh").write_text(script, "utf-8")
-                (root / "LAWS.bend").write_text("import Base\n", "utf-8")
-                (root / "PROOF.bend").write_text("import Base\n", "utf-8")
-                if core is not None:
-                    (root / "src" / "demo-core.bend").write_text(core, "utf-8")
+                path = root / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(script, "utf-8")
                 run = subprocess.run([sys.executable, "tools/guards.py"], cwd=root, capture_output=True, text=True)
                 self.assertEqual(run.returncode, want, run.stderr)
 
