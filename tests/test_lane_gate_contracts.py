@@ -174,6 +174,15 @@ class PyLaneFeature(unittest.TestCase):
         self.assertIn("ruff format --check", self.command("fmt"))
         self.assertIn("ty check", self.command("typecheck"))
 
+    def test_frontend_used_for_lock_and_gates_matches_build_backend(self) -> None:
+        pin = re.search(r"uv tool install uv==(\d+\.\d+\.\d+)", self.blocks.get("Tool install", ""))
+        self.assertIsNotNone(pin, "do not let ambient uv select the build frontend")
+        version = pin.group(1)
+        self.assertIn("uv " + version.replace(".", "[.]"), self.command("toolchain"))
+        major, minor, _ = map(int, version.split("."))
+        backend = tomllib.loads(self.blocks["pyproject.toml"])["build-system"]["requires"]
+        self.assertEqual(backend, [f"uv_build>={version},<{major}.{minor + 1}.0"])
+
     def test_scenario_uv_config_problems_fail_instead_of_warning(self) -> None:
         # uv only warns about config it can't parse (and then ignores all project [tool.uv]
         # settings); it has no strict mode, so a gate must turn that warning into a failure

@@ -99,10 +99,17 @@ To give your own PyPI packages a green light, exempt each one by exact name, onl
 3.13
 ```
 
+The interpreter pin does not select the build frontend. Use the `uv` distribution matching the backend series above for lock refresh and verification. Install it on the project tooling PATH (a dedicated `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` keep a workstation bootstrap separate); distribution builds may append platform or revision metadata after the version.
+
+**Tool install:**
+```bash
+uv tool install uv==0.12.17
+```
+
 **Quality gates:**
 ```bash
 # toolchain
-uv run --locked python --version | grep -F 'Python 3.13.'
+uv --version | grep -Ex 'uv 0[.]12[.]17( [(][^)]*[)])?' && uv run --locked python --version | grep -Ex 'Python 3[.]13[.][0-9]+'
 # config
 out="$(uv lock --check 2>&1)" || { printf '%s\n' "$out"; exit 1; }; printf '%s\n' "$out"; ! grep -q '^warning:' <<<"$out"
 # lint

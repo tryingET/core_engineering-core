@@ -367,7 +367,10 @@ def refresh_py_lock(lane: Lane) -> None:
     with tempfile.TemporaryDirectory(prefix="lane-conformance-py-lock-") as tmp:
         work = Path(tmp)
         write_labeled_files(lane.doc.read_text(encoding="utf-8"), work, ("pyproject.toml", ".python-version"))
-        proc = run(["uv", "lock"], work)
+        env, installation = install_tools(lane, work, lane.doc.read_text(encoding="utf-8"))
+        if installation is not None and installation.returncode:
+            raise SystemExit(installation.stdout + installation.stderr)
+        proc = run(["uv", "lock"], work, env)
         if proc.returncode != 0:
             raise SystemExit(proc.stdout + proc.stderr)
         shutil.copy(work / "uv.lock", lane.fixture / "uv.lock")
@@ -593,6 +596,9 @@ LANES: dict[str, Lane] = {
         probe_suffix=".py",
         probe_dir="src/example_service",
         clean=WARNING_LINE,
+        # Fixture and cache may live on different filesystems. Request the intended
+        # operation instead of ignoring genuine diagnostics about link fallback.
+        env=lambda: {"UV_LINK_MODE": "copy"},
     ),
     "rust": Lane(
         lane_id="rust",

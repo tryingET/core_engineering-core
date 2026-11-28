@@ -43,7 +43,7 @@ Prefer existing repo-local scripts when they already define the canonical workfl
   - or the repo's existing formatter wrapper
 - `just ci`
   - prefer the repo's canonical full local validation/CI wrapper when present
-  - fallback: run the lane's **Quality gates** in order (toolchain, lint, `ruff format --check`, typecheck, test)
+  - fallback: run the lane's **Quality gates** in order (toolchain, config, lint, `ruff format --check`, typecheck, test)
 - `just doctor`
   - prefer an existing repo-local environment/runtime sanity command when present
   - fallback: `uv --version && uv run python --version` (a bare `python --version` reports the system interpreter, not the project's pinned one)
