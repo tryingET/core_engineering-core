@@ -1,6 +1,23 @@
 {
   "deprecated_aliases": {},
   "profiles": {
+    "ec-bend2": [
+      "ec-discipline-dependency-governance",
+      "ec-discipline-documentation",
+      "ec-discipline-security-privacy",
+      "ec-discipline-testing",
+      "ec-discipline-validation",
+      "ec-lane-bend2"
+    ],
+    "ec-bend2-justfile": [
+      "ec-discipline-dependency-governance",
+      "ec-discipline-documentation",
+      "ec-discipline-security-privacy",
+      "ec-discipline-testing",
+      "ec-discipline-validation",
+      "ec-lane-bend2",
+      "ec-lane-bend2-justfile"
+    ],
     "ec-common-lisp": [
       "ec-discipline-dependency-governance",
       "ec-discipline-documentation",
@@ -88,6 +105,8 @@
       "ec-discipline-specification-and-dsls",
       "ec-discipline-testing",
       "ec-discipline-validation",
+      "ec-lane-bend2",
+      "ec-lane-bend2-justfile",
       "ec-lane-common-lisp",
       "ec-lane-common-lisp-justfile",
       "ec-lane-cpp",
