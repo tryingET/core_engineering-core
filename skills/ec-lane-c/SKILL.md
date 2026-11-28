@@ -85,10 +85,11 @@ every rule below that is not a general C fact names the incident that taught it.
 - CTest is the outer runner. Run with `--no-tests=error` (or the preset's `noTestsAction: error`): plain
   `ctest` exits 0 when nothing is registered.
 - Keep a **required-suite list** (`tests/required-tests.txt`, one CTest name per line) and fail unless
-  every named test actually **ran and passed**: a test registered before `find_package(Python3)` shows as
-  "Not Run", a `DISABLED` test or a renamed one leaves `ctest` green, and an opt-in live test behind an
-  env var silently returns (misegraph-kitchen AK9400, AK9403, AK9412). The `required-tests` gate reads
-  CTest's JUnit output for that.
+  every named test actually **ran and passed in every test preset** (ci, asan, tsan): a test registered
+  before `find_package(Python3)` shows as "Not Run", a `DISABLED` test (perhaps only under a sanitizer) or
+  a renamed one leaves `ctest` green, and an opt-in live test behind an env var silently returns
+  (misegraph-kitchen AK9400, AK9403, AK9412). `scripts/required-tests.py` checks that from a fresh JUnit
+  report.
 - Assertions must survive release builds: use a `CHECK` macro that calls `abort()`, or `#undef NDEBUG`
   before `<assert.h>` in tests.
 - Contract tests run against the real server or a hermetic fixture of it, not only against a fake that
@@ -172,7 +173,6 @@ and name it in a comment when you introduce it. Pointers are to misegraph-kitche
 - Prefer libc, POSIX, and platform packages (libcurl, pthreads, SDL2) found with `find_package` /
   `pkg-config`, with minimum versions checked in `just doctor`.
 - Pin every source dependency to an immutable commit and **verify** it: a variable that locates a checkout
-  (`CUI_DIR`, `CUI_KIT_DIR`, an ambient sibling, `add_subdirectory`) is a locator, not a pin. cui-kit
-  records CUI as a short commit in `CUI_PIN`, but neithe
+  (`CUI_DIR`, `CUI_KIT_DIR`, an ambient sibling, `add_subdirectory`) is a locator
 
 [projected skill truncated; read the full doc in engineering-core]

@@ -1,0 +1,6 @@
+if(CMAKE_C_FLAGS MATCHES "-fsanitize=")
+  set_tests_properties(demo_test PROPERTIES DISABLED TRUE)
+endif()
+add_executable(smoke_test tests/demo_test.c)
+target_link_libraries(smoke_test PRIVATE demo)
+add_test(NAME smoke_test COMMAND smoke_test)

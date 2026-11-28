@@ -1,0 +1,3 @@
+# expect: sanitizers required test demo_test did not run
+# expect: tsan required test demo_test did not run
+# expect: justfile-ci required test demo_test did not run

@@ -1,2 +1,2 @@
-# expect: required-tests required test demo_test did not run
+# expect: build-test required test demo_test did not run
 # expect: justfile-ci required test demo_test did not run

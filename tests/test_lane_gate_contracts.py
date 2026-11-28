@@ -221,7 +221,7 @@ class CLaneFeature(unittest.TestCase):
         return self.gates[gate][-1]
 
     def test_scenario_lane_declares_executable_gates(self) -> None:
-        for gate in ("toolchain", "build-test", "required-tests", "sanitizers", "tsan", "fmt", "tidy"):
+        for gate in ("toolchain", "build-test", "sanitizers", "tsan", "fmt", "tidy"):
             self.command(gate)
 
     def test_scenario_versions_match_whole_lines(self) -> None:
@@ -230,9 +230,25 @@ class CLaneFeature(unittest.TestCase):
         self.assertIn("grep -Fx 'just 1.58.0'", self.command("toolchain"))
         self.assertRegex(self.justfile, r"(?m)^ci: toolchain\b")
 
-    def test_scenario_required_tests_must_have_run(self) -> None:
-        self.assertIn('status=\\"run\\"', self.command("required-tests"))
-        self.assertIn("tests/required-tests.txt", self.justfile)
+    def test_scenario_required_tests_must_have_run_in_every_preset(self) -> None:
+        for gate, build in (("build-test", "build-ci"), ("sanitizers", "build-asan"), ("tsan", "build-tsan")):
+            cmd = self.command(gate)
+            # chained, so a failed configure or build can never pass on an old report
+            self.assertIn(f"&& python3 scripts/required-tests.py {build}", cmd)
+            self.assertNotIn(";", cmd)
+        script = self.blocks.get("scripts/required-tests.py", "")
+        self.assertIn("unlink(missing_ok=True)", script)  # fresh report
+        self.assertIn("names no tests", script)  # empty manifest fails
+        self.assertIn("ET.parse", script)  # exact names, no regex
+        for build in ("build-ci", "build-asan", "build-tsan"):
+            self.assertIn(f"required-tests.py {build}", self.justfile)
+
+    def test_scenario_fmt_and_tidy_cover_owned_code_and_refuse_empty_input(self) -> None:
+        for gate in ("fmt", "tidy"):
+            cmd = self.command(gate)
+            self.assertIn("src", cmd)
+            self.assertIn("exit 1", cmd)  # no owned input is a failure, not a clean pass
+        self.assertIn("ctest version 4.4.3", self.command("toolchain"))
 
     def test_scenario_every_installed_tool_is_version_checked(self) -> None:
         install = self.blocks.get("Tool install", "")
@@ -271,7 +287,8 @@ class CLaneFeature(unittest.TestCase):
 
     def test_scenario_format_check_is_space_safe_and_never_reads_stdin(self) -> None:
         self.assertIn("git ls-files -z", self.command("fmt"))
-        self.assertIn("xargs -0 -r", self.command("fmt"))
+        self.assertIn("xargs -0", self.command("fmt"))
+        self.assertIn("-gt 0", self.command("fmt"))
 
     def test_scenario_reference_justfile_runs_tsan_in_ci(self) -> None:
         self.assertTrue(self.justfile, "addendum needs a **Justfile:** block")

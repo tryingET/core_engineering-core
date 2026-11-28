@@ -41,6 +41,8 @@ recipes are a valid realization).
 ```just
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
+owned := "git ls-files -z --cached --others --exclude-standard -- 'src/*.[ch]' 'include/*.[ch]' 'tests/*.[ch]'"
+
 help:
     @just --list
 
@@ -51,37 +53,45 @@ doctor:
     clang-tidy --version
     ${CC:-cc} --version
 
-# Exact pinned versions, whole lines: 4.4.30 or a second `just` on PATH does not pass.
+# Exact pinned versions, whole lines; ctest and run-clang-tidy.py from the same install; the invoking just.
 toolchain:
     cmake --version | head -n1 | grep -Fx 'cmake version 4.4.3'
+    ctest --version | head -n1 | grep -Fx 'ctest version 4.4.3'
+    test "$(dirname "$(command -v ctest)")" = "$(dirname "$(command -v cmake)")"
     ninja --version | grep -Eqx '1\.13\.2(\.git\..*)?'
     clang-format --version | grep -Fx 'clang-format version 22.1.8'
     clang-tidy --version | grep -Eq '^ *LLVM version 22\.1\.8$'
+    test "$(dirname "$(command -v run-clang-tidy.py)")" = "$(dirname "$(command -v clang-tidy)")"
     {{just_executable()}} --version | grep -Fx 'just 1.58.0'
 
 build:
     cmake --preset ci
     cmake --build --preset ci
 
-# Every test named in tests/required-tests.txt must have run (DISABLED, renamed or missing fails).
+# Every name in tests/required-tests.txt must run and pass, in each preset.
 test: build
-    ctest --preset ci --output-junit junit-ci.xml
-    while read -r t; do [ -z "$t" ] || grep -Eq "<testcase name=\"$t\"[^>]*status=\"run\"" build-ci/junit-ci.xml || { echo "required test $t did not run"; exit 1; }; done < tests/required-tests.txt
+    python3 scripts/required-tests.py build-ci
 
 sanitize:
-    cmake --workflow --preset asan
+    cmake --preset asan
+    cmake --build --preset asan
+    python3 scripts/required-tests.py build-asan
 
 tsan:
-    cmake --workflow --preset tsan
+    cmake --preset tsan
+    cmake --build --preset tsan
+    python3 scripts/required-tests.py build-tsan
 
 fmt:
-    git ls-files -z --cached --others --exclude-standard '*.c' '*.h' | xargs -0 -r clang-format -i
+    {{owned}} | xargs -0 -r clang-format -i
 
 fmt-check:
-    git ls-files -z --cached --others --exclude-standard '*.c' '*.h' | xargs -0 -r clang-format --dry-run --Werror
+    test "$({{owned}} | tr -cd '\0' | wc -c)" -gt 0 || { echo 'no owned C sources under src/ include/ tests/'; exit 1; }
+    {{owned}} | xargs -0 clang-format --dry-run --Werror
 
 lint: build
-    run-clang-tidy.py -p build-ci -quiet
+    grep -Eq "\"file\": \"$PWD/(src|tests)/" build-ci/compile_commands.json || { echo 'no owned translation units'; exit 1; }
+    run-clang-tidy.py -p build-ci -quiet "^$PWD/(src|tests)/"
 
 check: fmt-check lint test
 
