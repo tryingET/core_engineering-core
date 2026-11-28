@@ -118,8 +118,14 @@ class CatalogPilotTests(unittest.TestCase):
         self.assertIn("624dd9f4607cd29b0871a9b96d413bfb11e92f52", lane_doc)
         self.assertIn("4.34.0", lane_doc)
         self.assertIn("#ifdef CID(", lane_doc)
-        self.assertIn("grep -c '^law ' LAWS.bend", lane_doc)
-        self.assertIn("grep -c '^law ' LAWS.bend", just_doc)
+        # a grep floor counts `law x:` inside strings and misses indented laws: the pinned parser counts
+        self.assertNotIn("grep -c '^law '", lane_doc + just_doc)
+        self.assertIn("tools/laws.ts", lane_doc)
+        self.assertIn("tools/laws.ts", just_doc)
+        self.assertIn("status --porcelain --untracked-files=all", just_doc)  # edited compiler, same HEAD
+        self.assertIn("+RTS --gpu on -RTS", just_doc)  # linked libnvrtc is no device proof
+        self.assertIn("--frozen-lockfile", just_doc)  # advisory lint installed by deps, never bunx
+        self.assertNotIn("bunx", lane_doc)
         self.assertIn("MemoryMax=", lane_doc)
         self.assertIn("MemorySwapMax=0", lane_doc)
         self.assertIn("docs/content-lifecycle.md#pilot-to-stable", lane_doc)
@@ -137,6 +143,37 @@ class CatalogPilotTests(unittest.TestCase):
                     bare_rts_flag.search(cleaned),
                     f"{doc_name}:{lineno} invokes --threads/--gpu outside +RTS ... -RTS: {line}",
                 )
+
+    def test_bend2_guards_fail_closed(self) -> None:
+        """The addendum's tools/guards.py, run as written: purity and +RTS command-boundary controls."""
+        import subprocess
+        import tempfile
+
+        just_doc = (REPO_ROOT / "src" / "engineering_core" / "lanes" / "engineering-bend2.justfile.md").read_text("utf-8")
+        guards = re.search(r"\*\*tools/guards\.py:\*\*\n```python\n(.*?)```", just_doc, re.S).group(1)
+        cases = {
+            "clean": ("import Base\n", "./app +RTS --threads 1 -RTS\n", 0),
+            "continued": ("import Base\n", "./app +RTS \\\n  --threads 1 -RTS\n", 0),
+            "program-args": ("import Base\n", "./app --RTS --threads 4\n", 0),
+            "bare": ("import Base\n", "./app --threads 4\n", 1),
+            "two-commands": ("import Base\n", "echo +RTS; ./app --threads 4\n", 1),
+            "unsafe": ("@unsafe\n", "true\n", 1),
+            "indented-foreign": ('def Native.get() -> IO(U32):\n  import "./worker.c"\n', "true\n", 1),
+            "no-core": (None, "true\n", 1),
+        }
+        for name, (core, script, want) in cases.items():
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(name):
+                root = Path(tmp)
+                (root / "src").mkdir()
+                (root / "tools").mkdir()
+                (root / "tools" / "guards.py").write_text(guards, "utf-8")
+                (root / "tools" / "run.sh").write_text(script, "utf-8")
+                (root / "LAWS.bend").write_text("import Base\n", "utf-8")
+                (root / "PROOF.bend").write_text("import Base\n", "utf-8")
+                if core is not None:
+                    (root / "src" / "demo-core.bend").write_text(core, "utf-8")
+                run = subprocess.run([sys.executable, "tools/guards.py"], cwd=root, capture_output=True, text=True)
+                self.assertEqual(run.returncode, want, run.stderr)
 
 
 if __name__ == "__main__":

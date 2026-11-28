@@ -14,26 +14,126 @@ Justfile surface, the standard targets are absent or drifting, or you are establ
 
 ## Mapping rule
 
-Keep `just` recipes thin and delegate to checked-in scripts (`tools/deps.sh`, `tools/prove.sh`,
-`tools/check.sh`) that **verify** the pinned Bend `2.0.40` commit
-(`624dd9f4607cd29b0871a9b96d413bfb11e92f52`) or SHA-256 release archive (`bend version` ==
-`bend 2.0.40`), never trusting a bare path locator or `PATH` binary. Export `BEND_NO_TELEMETRY=1`,
-keep build and scratch outputs under `build/` or `$TMPDIR` (never `/tmp`, and never dot-prefixed
-paths if `.bend` files import through them), run `check`/`test`/`build` offline after `just deps`,
-and compile heavy native `bend` targets sequentially rather than fanned out.
+Keep `just` recipes thin and delegate to checked-in scripts. Every gate runs the compiler through
+`tools/bend.sh`, which **verifies** the pinned Bend `2.0.40` source tree before each use: a path
+(`BEND_V2_0_40_DIR`, a sibling, `PATH`) only locates it. Export `BEND_NO_TELEMETRY=1`, keep build
+and scratch outputs under `build/` or `$TMPDIR` (never `/tmp`, never dot-prefixed paths that `.bend`
+files import through), run `check`/`test`/`build`/`lint` offline after `just deps`, and compile heavy
+native targets sequentially.
 
-## Self-contained purity, non-empty law, and `+RTS` guards
-
-When a repository does not ship `prove.sh` or `check_rts.py` yet, wire these checks into
-`just doctor` / `just check`:
-
+**tools/bend.sh:**
 ```bash
-# 1. Pure core + non-vacuous law inventory (0 laws vacuously prints ALL PROOFS CHECK!)
-! grep -nE '^import "|@unsafe|\?TODO' src/*-core.bend LAWS.bend PROOF.bend
-test "$(grep -c '^law ' LAWS.bend)" -ge "${MIN_LAWS:-1}"
+#!/usr/bin/env bash
+# Run the pinned Bend 2.0.40 only from a clean checkout at the pinned commit (an edited main.ts with the
+# same HEAD emits different code). Release-archive installs instead re-extract the SHA-256-verified
+# archive into a fresh build/ directory and run that binary.
+set -euo pipefail
+pin=624dd9f4607cd29b0871a9b96d413bfb11e92f52
+dir=${BEND_V2_0_40_DIR:?set by tools/deps.sh}
+top=$(git -C "$dir" rev-parse --show-toplevel) || { echo "bend: $dir is not a git work tree" >&2; exit 1; }
+[ "$(cd "$dir" && pwd -P)" = "$(cd "$top" && pwd -P)" ] || { echo "bend: $dir is inside $top" >&2; exit 1; }
+[ "$(git -C "$dir" rev-parse HEAD)" = "$pin" ] || { echo "bend: $dir is not at $pin" >&2; exit 1; }
+dirty=$(git -C "$dir" status --porcelain --untracked-files=all) || { echo "bend: git status failed in $dir" >&2; exit 1; }
+[ -z "$dirty" ] || { printf 'bend: compiler tree modified:\n%s\n' "$dirty" >&2; exit 1; }
+exec bun "$dir/bend2/main.ts" "$@"
+```
 
-# 2. +RTS hygiene gate: reject --threads or --gpu outside +RTS ... -RTS in automation files
-python3 -c 'import pathlib,re,sys; s=re.compile(r"\+RTS\b(?:(?!-RTS\b)[^`])*(?:-RTS\b)?"); f=re.compile(r"--(threads|gpu)\b"); roots=[p for r in ("Justfile","Makefile","scripts","tools","tests",".github") if pathlib.Path(r).exists() for p in ([pathlib.Path(r)] if pathlib.Path(r).is_file() else pathlib.Path(r).rglob("*")) if p.is_file()]; bad=[f"{p}:{i}:{l.strip()}" for p in roots for i,l in enumerate(p.read_text("utf-8","ignore").splitlines(),1) if f.search(s.sub("",l))]; sys.exit("\n".join(bad) if bad else 0)'
+Build into a fresh path, so a compiler that writes nothing cannot pass on an old artifact:
+`rm -f build/app && tools/bend.sh app.bend -o build/app && [ -s build/app ]`.
+
+## Non-empty laws, purity, and `+RTS` guards
+
+Zero laws vacuously print `ALL PROOFS CHECK`, and `grep '^law '` both counts a `law x:` line inside a
+multiline string and misses an indented or tab-separated law. Count the laws the pinned parser finds:
+
+**tools/laws.ts:**
+```ts
+// Print how many laws FILE itself declares, parsed by the pinned compiler (run after tools/bend.sh verified it).
+const [dir, file] = process.argv.slice(2);
+const Bend = await import(`${dir}/bend2/bend.ts`);
+const book = Bend.book_nil();
+const start = await Bend.book_load(book, file, "", new Map());
+const laws = book.order.slice(start).filter((k: string) => book.tlds[k].$ === "Def" && book.tlds[k].l === true);
+console.log(laws.length);
+```
+
+**tools/check.sh:**
+```bash
+#!/usr/bin/env bash
+# Law floor and lawcheck. Standalone LAWS.bend leaves every law open: rc=1 with exactly one TODO per law
+# and no other error, so a type error or a lost law fails even when the TODO wording looks right.
+set -euo pipefail
+min=${MIN_LAWS:-1}
+case "$min" in ''|*[!0-9]*) echo "MIN_LAWS must be a positive integer" >&2; exit 1;; esac
+[ "$min" -ge 1 ] || { echo "MIN_LAWS must be >= 1" >&2; exit 1; }
+tools/bend.sh version >/dev/null
+laws=$(bun tools/laws.ts "$BEND_V2_0_40_DIR" LAWS.bend)
+case "$laws" in ''|*[!0-9]*) echo "law inventory failed: $laws" >&2; exit 1;; esac
+[ "$laws" -ge "$min" ] || { echo "LAWS.bend declares $laws laws, need >= $min" >&2; exit 1; }
+rc=0; out=$(tools/bend.sh LAWS.bend --check-only 2>&1) || rc=$?
+want="Error: $laws TODOs found."; [ "$laws" -ne 1 ] || want="Error: 1 TODO found."
+if [ "$rc" -ne 1 ] || ! grep -Fxq "$want" <<<"$out" || [ "$(grep -c 'Error' <<<"$out")" -ne 1 ]; then
+  printf 'lawcheck: want rc=1 and only %s, got rc=%s:\n%s\n' "$want" "$rc" "$out" >&2; exit 1
+fi
+out=$(tools/bend.sh PROOF.bend --check-only 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
+grep -Fq 'ALL PROOFS CHECK' <<<"$out" || { printf '%s\n' "$out" >&2; exit 1; }
+python3 tools/guards.py
+```
+
+**tools/guards.py:**
+```python
+#!/usr/bin/env python3
+"""Purity and +RTS guards; fail closed (missing core, unreadable file, unparsable flagged line).
+
++RTS scan: shell-ish automation (Justfile, Makefile, *.sh, *.mk, *.yml/*.yaml under scripts/ tools/
+tests/ .github/) is tokenized per command, with backslash continuations joined. --threads/--gpu must sit
+between +RTS and -RTS of the same command; after --RTS they are the program's own arguments.
+"""
+import re
+import shlex
+import sys
+from pathlib import Path
+
+bad = []
+cores = sorted(Path("src").glob("*-core.bend"))
+if not cores:
+    sys.exit("no src/*-core.bend: the pure core is missing")
+IMPURE = re.compile(r'^\s*import\s+"|@unsafe|\?TODO')
+for path in [*cores, Path("LAWS.bend"), Path("PROOF.bend")]:
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if IMPURE.search(line):
+            bad.append(f"{path}:{n}: not pure: {line.strip()}")
+
+FLAG = re.compile(r"^--(threads|gpu)(=|$)")
+SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", ";;"}
+files = [p for p in (Path("Justfile"), Path("justfile"), Path("Makefile")) if p.is_file()]
+for root in ("scripts", "tools", "tests", ".github"):
+    files += [p for p in Path(root).rglob("*") if p.is_file() and p.suffix in (".sh", ".mk", ".yml", ".yaml")]
+for path in files:
+    for n, line in enumerate(path.read_text(encoding="utf-8").replace("\\\n", " ").splitlines(), 1):
+        if not re.search(r"--(threads|gpu)\b", line):
+            continue
+        lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        try:
+            tokens = list(lex)
+        except ValueError as err:
+            bad.append(f"{path}:{n}: cannot parse ({err}): {line.strip()}")
+            continue
+        inside = after_end = False
+        for token in tokens:
+            if token in SEPARATORS:
+                inside = after_end = False
+            elif token == "+RTS":
+                inside = True
+            elif token == "-RTS":
+                inside = False
+            elif token == "--RTS":
+                after_end = True
+            elif FLAG.match(token) and not inside and not after_end:
+                bad.append(f"{path}:{n}: {token} outside +RTS ... -RTS: {line.strip()}")
+if bad:
+    sys.exit("\n".join(bad))
 ```
 
 ## Recommended target mappings
@@ -41,37 +141,34 @@ python3 -c 'import pathlib,re,sys; s=re.compile(r"\+RTS\b(?:(?!-RTS\b)[^`])*(?:-
 - `just help`
   - prefer: `just --list`
 - `just doctor`
-  - verify pinned Bend `2.0.40` (`git rev-parse HEAD` == `624dd9f4607cd29b0871a9b96d413bfb11e92f52`
-    or SHA-256-installed `bend version` == `bend 2.0.40`), `bun --version`, and `lean --version`
-    (`4.34.0`) when `--verdict` is used; run the `+RTS ... -RTS` flag scan
+  - `tools/bend.sh version` (== `bend 2.0.40`, clean pinned tree), `bun --version`, `lean --version`
+    (`4.34.0`) when `--verdict` is used, `python3 tools/guards.py`
 - `just deps`
   - the **only** network-touching target (`tools/deps.sh`): provision pinned Bend, Lean,
-    SHA-256-verified native libraries, **and** prefetch or vendor the entire transitive BendHub
-    `name@a.b.c.d` import closure so `check`, `test`, and `build` succeed with network disabled
+    SHA-256-verified native libraries, the advisory linter (`bend-lint` pinned in `package.json` +
+    `bun.lock`, `bun install --frozen-lockfile`), **and** prefetch or vendor the entire transitive
+    BendHub `name@a.b.c.d` import closure so every other target succeeds with network disabled
 - `just check`
-  - offline: assert pure-core purity and `[ "$(grep -c '^law ' LAWS.bend)" -ge "$MIN_LAWS" ]`
-    (`MIN_LAWS >= 1`), optionally run `lawcheck` asserting the exact `Error: <N> TODOs found.`
-    diagnostic on stubbed laws (never bare `LAWS.bend` exit status, since open laws exit `rc=1`),
-    then run `PROOF.bend --check-only` and `PROOF.bend --verdict` requiring `ALL PROOFS CHECK`
+  - offline: `tools/check.sh` (parsed law floor, lawcheck, `PROOF.bend --check-only`, guards)
 - `just test`
-  - offline: run compiled native and/or Bun JS harnesses (`bun out.js -- <args>`), planted-mutant
+  - offline: compiled native and/or Bun JS harnesses (`bun out.js -- <args>`), planted-mutant
     checks, and (when parallel lets exist) `+RTS --threads 1 -RTS` versus `+RTS --threads 4 -RTS`
     parity checks, one heavy `bend` build/run at a time
 - `just build`
-  - offline: compile entry points natively (`bend <entry>.bend -o build/<app>`) or to JS/ESM
-    (`bend <entry>.bend -o dist/<mod>.mjs`) and assert `[ -s <artifact> ]` on every output
+  - offline: remove, then compile every entry point through `tools/bend.sh` natively (`-o build/<app>`)
+    or to JS/ESM (`-o dist/<mod>.mjs`), and assert `[ -s <artifact> ]` on each fresh output
 - `just lint`
-  - optional advisory performance report (`bunx bend-lint --jobs max`); keep separate from
-    blocking `ci` unless individual rules are measured and promoted locally
+  - optional advisory performance report from the locally installed linter
+    (`./node_modules/.bin/bend-lint --jobs max`, never `bunx`, which fetches on a cold cache); keep it
+    out of blocking `ci` unless individual rules are measured and promoted locally
 - `just fmt`
   - omit; there is no pinned Bend 2 formatter in this pilot
 - `just ci`
-  - `doctor`, `check`, `test` (run offline after provisioning)
+  - `doctor`, `check`, `test`, then `tools/bend.sh PROOF.bend --verdict` requiring `ALL PROOFS CHECK`
 
 ## Optional repo-loop-validation-v1 mappings
 
-- `loop-verify-fast`: non-empty law check + `PROOF.bend --check-only` plus fast unit probes (or
-  `lawcheck` asserting expected `<N> TODOs found.` when authoring laws before code)
+- `loop-verify-fast`: `tools/check.sh` plus fast unit probes
 - `loop-impact-wide`: `just check` and affected native/JS test harnesses
 - `loop-landing-check`: `just ci` (including `PROOF.bend --verdict`)
 
@@ -80,7 +177,7 @@ Shared loop semantics live in `disciplines/validation.md`.
 ## Omission rule
 
 Do not name a target `prove` or `verdict` if it allows zero laws, skips `--verdict`, or filters
-out `@unsafe` / foreign-code errors without saying so. Do not name a target `gpu` unless it
-executes without `+RTS --gpu off -RTS` and verifies backend device compilation (on Linux/CUDA:
-`ldd <bin> | grep -q libnvrtc`, since missing `nvrtc.h` silently builds a CPU binary; on
-macOS/Metal: `-DBEND_METAL=1`).
+out `@unsafe` / foreign-code errors without saying so. Do not name a target `gpu` unless it runs a
+workload with a bang known to execute, forces the device backend (`+RTS --gpu on -RTS`), and checks
+fresh device output; a linked `libnvrtc` or a run without `--gpu off` proves neither device compile
+nor execution (hidden devices run on the CPU, rc=0). Without a device, report the target blocked.
