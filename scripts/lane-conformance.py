@@ -174,13 +174,18 @@ def install_tools(lane: Lane, work: Path, doc_text: str) -> tuple[dict[str, str]
         "UV_TOOL_BIN_DIR": str(cache / "bin"),
         "PATH": f"{cache / 'bin'}{os.pathsep}{env.get('PATH', '')}",
     })
-    if (cache / ".installed").exists():
+    if lane.uv_cache_in_tools:
+        env["UV_CACHE_DIR"] = str(cache / "uv-cache")
+    # v2: the marker is valid only when everything the block fetched lives under `cache`
+    # (a v1 marker could outlive the ambient uv cache that held a lane's script deps).
+    marker = cache / ".installed-v2"
+    if marker.exists():
         return env, None
     (cache / "bin").mkdir(parents=True, exist_ok=True)
     # Installed from the work dir so pinned toolchain files (rust-toolchain.toml) apply.
     proc = run(["bash", "-o", "pipefail", "-c", block], work, env)
     if proc.returncode == 0:
-        (cache / ".installed").write_text(block, encoding="utf-8")
+        marker.write_text(block, encoding="utf-8")
     return env, proc
 
 
@@ -202,6 +207,9 @@ class Lane:
     clean: re.Pattern[str] | None = None
     # Extra gate environment (e.g. an isolated tool home), and cleanup run after the last gate.
     env: Callable[[], dict[str, str]] | None = None
+    # Gates run `uv run --offline --script`: keep uv's package cache inside the tool cache, so a
+    # restored tool cache (CI actions/cache) also carries what the install block fetched.
+    uv_cache_in_tools: bool = False
     teardown: Callable[[Path, dict[str, str]], None] | None = None
 
     def gates_for(self, doc_text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -538,6 +546,7 @@ LANES: dict[str, Lane] = {
         gates=c_gates,
         probe_suffix=".c",
         probe_dir="src",
+        uv_cache_in_tools=True,
     ),
     "cpp": Lane(
         lane_id="cpp",

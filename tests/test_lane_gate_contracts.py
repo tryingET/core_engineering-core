@@ -481,6 +481,38 @@ class QuarantineOwnershipFeature(unittest.TestCase):
         self.assertIn("exact package names", ts)
         self.assertIn("min-release-age-exclude[]=@your-scope/*", lane_text("engineering-pi-ts.md"))
 
+    def test_scenario_a_restored_tool_cache_carries_offline_uv_script_deps(self) -> None:
+        """CI restores ~/.cache/engineering-core/lane-tools without uv's own cache: the c lane's
+        offline `uv run --script` deps must live under the tool cache, and an older marker that
+        predates that layout must not skip the install block."""
+        import os
+        import tempfile
+        from dataclasses import replace
+        from pathlib import Path
+        from unittest import mock
+
+        doc = "**Tool install:**\n```bash\necho ran >> \"$LOG\"\n```\n"
+        c = HARNESS.LANES["c"]
+        self.assertTrue(c.uv_cache_in_tools)
+        self.assertFalse(HARNESS.LANES["py"].uv_cache_in_tools)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "log"
+            with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": tmp, "LOG": str(log), "UV_CACHE_DIR": "/ambient"}):
+                env, proc = HARNESS.install_tools(c, Path(tmp), doc)
+                cache = Path(env["UV_TOOL_DIR"]).parent
+                self.assertEqual(env["UV_CACHE_DIR"], str(cache / "uv-cache"))
+                self.assertEqual((proc.returncode, log.read_text()), (0, "ran\n"))
+                # a v2 marker skips the block
+                HARNESS.install_tools(c, Path(tmp), doc)
+                self.assertEqual(log.read_text(), "ran\n")
+                # a v1-only marker (old layout) re-runs it
+                (cache / ".installed-v2").rename(cache / ".installed")
+                HARNESS.install_tools(c, Path(tmp), doc)
+                self.assertEqual(log.read_text(), "ran\nran\n")
+                # a lane that does not opt in keeps the caller's uv cache
+                env, _ = HARNESS.install_tools(replace(c, lane_id="other", uv_cache_in_tools=False), Path(tmp), doc)
+                self.assertEqual(env["UV_CACHE_DIR"], "/ambient")
+
 
 if __name__ == "__main__":
     unittest.main()
