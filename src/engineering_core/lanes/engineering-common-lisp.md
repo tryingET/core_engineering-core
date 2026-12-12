@@ -167,7 +167,7 @@ System names and `.asd` paths are repo-specific. Replace `my-system` and `my-sys
 **Quality gates:**
 ```bash
 # toolchain
-sbcl --version | grep -Fx 'SBCL 2.6.8'
+sbcl --version | grep -Fx 'SBCL 2.6.11'
 # check
 XDG_CACHE_HOME="$(mktemp -d)" sbcl --noinform --non-interactive --disable-debugger --no-sysinit --no-userinit --load scripts/check.lisp
 # test

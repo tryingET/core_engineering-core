@@ -215,6 +215,8 @@ class LaneConformanceReleaseWiringFeature(unittest.TestCase):
         # Then CI installs exactly what the lanes pin
         self.assertIn(f'bun-version: "{bun}"', action)
         self.assertIn(f'go-version: "{go}"', action)
+        # A two-part OTP release like 29.2 must not resolve to a later 29.2.x.
+        self.assertIn("version-type: strict", action)
         self.assertIn(f'otp-version: "{versions["erlang"]}"', action)
         self.assertIn(f'elixir-version: "{versions["elixir"].split("-otp-")[0]}"', action)
         self.assertIn(f"sbcl-{sbcl}-x86-64-linux-binary.tar.bz2", action)

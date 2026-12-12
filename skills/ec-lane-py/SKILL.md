@@ -58,7 +58,7 @@ uv has no task runner. Don't add a `[tool.uv.scripts]` table: uv rejects it (`Fa
 [project]
 name = "example-service"
 version = "0.1.0"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = []
 
 [dependency-groups]
@@ -74,13 +74,13 @@ exclude-newer = "7 days"
 
 [tool.ruff]
 line-length = 100
-target-version = "py313"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.ty.environment]
-python-version = "3.13"
+python-version = "3.14"
 
 [tool.ty.rules]
 all = "error"
@@ -101,7 +101,7 @@ To give your own PyPI packages a green light, exempt each one by exact name, onl
 
 **.python-version:**
 ```text
-3.13
+3.14
 ```
 
 The interpreter pin does not select the build frontend. Use the `uv` distribution matching the backend series above for lock refresh and verification. Install it on the project tooling PATH (a dedicated `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` keep a workstation bootstrap separate); distribution builds may append platform or revision metadata after the version.
@@ -114,7 +114,7 @@ uv tool install uv==0.12.17
 **Quality gates:**
 ```bash
 # toolchain
-uv --version | grep -Ex 'uv 0[.]12[.]17( [(][^)]*[)])?' && uv run --locked python --version | grep -Ex 'Python 3[.]13[.][0-9]+'
+uv --version | grep -Ex 'uv 0[.]12[.]17( [(][^)]*[)])?' && uv run --locked python --version | grep -Ex 'Python 3[.]14[.][0-9]+'
 # config
 out="$(uv lock --check 2>&1)" || { printf '%s\n' "$out"; exit 1; }; printf '%s\n' "$out"; ! grep -q '^warning:' <<<"$out"
 # lint

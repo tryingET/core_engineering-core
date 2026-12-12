@@ -146,16 +146,16 @@ Commit `mix.lock`; `--check-locked` fails when it would change. Phoenix/Ecto app
 
 **.tool-versions:**
 ```text
-elixir 1.20.2-otp-29
-erlang 29.0.5
+elixir 1.20.5-otp-29
+erlang 29.2
 ```
 
-mise/asdf read `.tool-versions`, and CI's `erlef/setup-beam` can read it with `version-file: .tool-versions`. The Docker image below uses the same Elixir and OTP (it's the newest Elixir 1.20.2 image; hexpm publishes no 1.20.2 image on OTP 29.0.6).
+mise/asdf read `.tool-versions`. In CI, use `erlef/setup-beam` with `version-file: .tool-versions` and `version-type: strict` to match the exact Elixir and OTP versions in the Docker image below.
 
 **Quality gates:**
 ```bash
 # toolchain
-elixir --version | grep -Fx 'Elixir 1.20.2 (compiled with Erlang/OTP 29)' && elixir -e 'pin = "29.0.5"; file = Path.join([to_string(:code.root_dir()), "releases", System.otp_release(), "OTP_VERSION"]); actual = String.trim(File.read!(file)); if actual != pin, do: raise("expected runtime OTP #{pin}, got #{actual} (#{file})")'
+elixir --version | grep -Fx 'Elixir 1.20.5 (compiled with Erlang/OTP 29)' && elixir -e 'pin = "29.2"; file = Path.join([to_string(:code.root_dir()), "releases", System.otp_release(), "OTP_VERSION"]); actual = String.trim(File.read!(file)); if actual != pin, do: raise("expected runtime OTP #{pin}, got #{actual} (#{file})")'
 # deps
 mix deps.get --check-locked
 # fmt
@@ -284,7 +284,7 @@ For Phoenix, generate the Dockerfile with `mix phx.gen.release --docker`: it set
 
 **Dockerfile:**
 ```dockerfile
-FROM hexpm/elixir:1.20.2-erlang-29.0.5-debian-trixie-20260713 AS build
+FROM hexpm/elixir:1.20.5-erlang-29.2-debian-trixie-20261123 AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential git \
   && rm -rf /var/lib/apt/lists/*
@@ -302,7 +302,7 @@ COPY lib lib
 RUN mix compile
 RUN mix release
 
-FROM debian:trixie-20260713-slim AS runner
+FROM debian:trixie-20261123-slim AS runner
 RUN apt-get update && apt-get install -y --no-install-recommends openssl libstdc++6 ncurses-bin libsctp1 \
   && rm -rf /var/lib/apt/lists/*
 

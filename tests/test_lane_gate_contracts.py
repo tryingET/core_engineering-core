@@ -174,6 +174,14 @@ class PyLaneFeature(unittest.TestCase):
         self.assertIn("ruff format --check", self.command("fmt"))
         self.assertIn("ty check", self.command("typecheck"))
 
+    def test_python_minor_matches_project_floor_tools_and_toolchain(self) -> None:
+        minor = self.blocks[".python-version"].strip()
+        project = tomllib.loads(self.blocks["pyproject.toml"])
+        self.assertEqual(project["project"]["requires-python"], f">={minor}")
+        self.assertEqual(project["tool"]["ruff"]["target-version"], "py" + minor.replace(".", ""))
+        self.assertEqual(project["tool"]["ty"]["environment"]["python-version"], minor)
+        self.assertIn("Python " + minor.replace(".", "[.]") + "[.][0-9]+", self.command("toolchain"))
+
     def test_frontend_used_for_lock_and_gates_matches_build_backend(self) -> None:
         pin = re.search(r"uv tool install uv==(\d+\.\d+\.\d+)", self.blocks.get("Tool install", ""))
         self.assertIsNotNone(pin, "do not let ambient uv select the build frontend")

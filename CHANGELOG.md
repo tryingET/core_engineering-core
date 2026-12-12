@@ -7,6 +7,13 @@ type: "release-history"
 
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Updated the Go lane to Go 1.27.5 and golangci-lint 2.16.0, the Common Lisp lane to SBCL 2.6.11, and the Elixir lane to Elixir 1.20.5 on Erlang/OTP 29.2. CI installs the matching toolchains.
+- The Python lane now requires Python 3.14 or newer and verifies 3.14.x. The engineering-core CLI still supports Python 3.13.
+
 ## [0.13.0] - 2026-11-28
 
 ### Added

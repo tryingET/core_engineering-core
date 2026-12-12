@@ -151,16 +151,16 @@ Commit `mix.lock`; `--check-locked` fails when it would change. Phoenix/Ecto app
 
 **.tool-versions:**
 ```text
-elixir 1.20.2-otp-29
-erlang 29.0.5
+elixir 1.20.5-otp-29
+erlang 29.2
 ```
 
-mise/asdf read `.tool-versions`, and CI's `erlef/setup-beam` can read it with `version-file: .tool-versions`. The Docker image below uses the same Elixir and OTP (it's the newest Elixir 1.20.2 image; hexpm publishes no 1.20.2 image on OTP 29.0.6).
+mise/asdf read `.tool-versions`. In CI, use `erlef/setup-beam` with `version-file: .tool-versions` and `version-type: strict` to match the exact Elixir and OTP versions in the Docker image below.
 
 **Quality gates:**
 ```bash
 # toolchain
-elixir --version | grep -Fx 'Elixir 1.20.2 (compiled with Erlang/OTP 29)' && elixir -e 'pin = "29.0.5"; file = Path.join([to_string(:code.root_dir()), "releases", System.otp_release(), "OTP_VERSION"]); actual = String.trim(File.read!(file)); if actual != pin, do: raise("expected runtime OTP #{pin}, got #{actual} (#{file})")'
+elixir --version | grep -Fx 'Elixir 1.20.5 (compiled with Erlang/OTP 29)' && elixir -e 'pin = "29.2"; file = Path.join([to_string(:code.root_dir()), "releases", System.otp_release(), "OTP_VERSION"]); actual = String.trim(File.read!(file)); if actual != pin, do: raise("expected runtime OTP #{pin}, got #{actual} (#{file})")'
 # deps
 mix deps.get --check-locked
 # fmt
@@ -275,6 +275,7 @@ The correct way to run tests in Elixir:
 ### **Phoenix / OTP Operational Defaults**
 
 - Prefer **Phoenix + Bandit** over building raw Plug stacks unless the repo is intentionally minimal.
-- Prefer **LiveView** before defaulting to SPA complexity for inte
+- Prefer **LiveView** before defaulting to SPA complexity for internal tools and workflow-heavy apps.
+- Prefer **Oban** fo
 
 [projected skill truncated; read the full doc in engineering-core]

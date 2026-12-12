@@ -39,7 +39,7 @@ Prefer existing repo-local scripts when they already own the validation or relea
   - or the repo's explicit release/build entrypoint when it exists
 - `just lint`
   - prefer the repo's existing lint wrapper when present
-  - common fallback: `golangci-lint run ./...` with golangci-lint installed at the lane's pinned version (`go install …@v2.13.2`) and a checked-in `.golangci.yml`
+  - common fallback: `golangci-lint run ./...` with golangci-lint installed at the lane's pinned version (`go install …@v2.16.0`) and a checked-in `.golangci.yml`
 - `just fmt`
   - prefer: `go fmt ./...` (skips `testdata/` and `vendor/`; `gofmt -w .` rewrites intentionally malformed `testdata/` files)
   - or the repo's existing formatting wrapper

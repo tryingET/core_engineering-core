@@ -74,7 +74,7 @@ module example.com/service
 
 go 1.27
 
-toolchain go1.27.1
+toolchain go1.27.5
 ```
 
 Replace the module path. The `toolchain` line pins the Go release; with the default `GOTOOLCHAIN=auto`, an older local Go downloads that release.
@@ -86,13 +86,13 @@ version: "2"
 
 **Tool install:**
 ```bash
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 ```
 
 **Quality gates:**
 ```bash
 # toolchain
-go version | grep -E 'go1\.27\.1([^0-9]|$)' && golangci-lint version | grep -F 'version 2.13.2 '
+go version | grep -E 'go1\.27\.5([^0-9]|$)' && golangci-lint version | grep -F 'version 2.16.0 '
 # fmt
 test -z "$(go list -f '{{range .GoFiles}}{{$.Dir}}/{{.}} {{end}}{{range .TestGoFiles}}{{$.Dir}}/{{.}} {{end}}{{range .XTestGoFiles}}{{$.Dir}}/{{.}} {{end}}' ./... | xargs -r gofmt -l | tee /dev/stderr)"
 # vet
