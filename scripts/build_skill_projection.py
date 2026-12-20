@@ -9,6 +9,9 @@ PROFILES (lane-scoped bundles) that the agent registry / dispatch skillProfile
 surface can materialize per agent.
 
 Deterministic: same inputs -> same bytes. Run with --check in CI.
+Only committed projections with a matching index and working copy may be
+replaced or retired. Preserve local changes separately before regenerating.
+Comparison is byte-for-byte; filters and line-ending conversions can block it.
 
 Output layout (generated; do not hand-edit):
   skills/ec-lane-<id>/SKILL.md        one per lane (incl. lane addenda)
@@ -21,7 +24,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
+import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -120,15 +124,6 @@ def project_doc(kind: str, ident: str, path: Path) -> tuple[str, str]:
     if not body.endswith("\n"):
         skill += "\n"
     return name, skill
-
-
-def lane_id(filename: str) -> str:
-    stem = filename.removeprefix("engineering-").removesuffix(".md")
-    return stem
-
-
-def discipline_id(filename: str) -> str:
-    return filename.removesuffix(".md")
 
 
 def build_profiles(
@@ -248,24 +243,28 @@ def render_projection() -> tuple[dict[Path, bytes], dict[str, int]]:
     lane_skills: dict[str, str] = {}
     discipline_skills: dict[str, str] = {}
     rendered: dict[Path, bytes] = {}
-    for path in sorted(LANES_DIR.glob("*.md")):
-        if path.name == "README.md":
-            continue
-        ident = lane_id(path.name)
-        name, content = project_doc("lane", ident, path)
-        lane_skills[ident] = name
-        rendered[OUT_DIR / name / "SKILL.md"] = content.encode()
-    for path in sorted(DISCIPLINES_DIR.glob("*.md")):
-        if path.name == "README.md":
-            continue
-        ident = discipline_id(path.name)
-        name, content = project_doc("discipline", ident, path)
-        discipline_skills[ident] = name
-        rendered[OUT_DIR / name / "SKILL.md"] = content.encode()
+    for kind, source, prefix, skills in (
+        ("lane", LANES_DIR, "engineering-", lane_skills),
+        ("discipline", DISCIPLINES_DIR, "", discipline_skills),
+    ):
+        # Do not mistake a missing or unreadable source directory for mass retirement.
+        for path in sorted(source.iterdir()):
+            if path.name == "README.md" or path.suffix != ".md":
+                continue
+            ident = path.stem.removeprefix(prefix)
+            name, content = project_doc(kind, ident, path)
+            target = OUT_DIR / name / "SKILL.md"
+            if target in rendered:
+                raise ValueError(f"{path}: duplicate projection {name}")
+            skills[ident] = name
+            rendered[target] = content.encode()
+        if not skills:
+            raise ValueError(f"{source}: no {kind} sources")
     interface = build_profiles(lane_skills, discipline_skills)
-    rendered[OUT_DIR / "profiles.json"] = (
-        json.dumps(interface, indent=2, sort_keys=True) + "\n"
-    ).encode()
+    if problems := validate_profile_interface(interface):
+        raise ValueError("invalid projected skills/profiles.json: " + "; ".join(problems))
+    profiles_json = json.dumps(interface, indent=2, sort_keys=True) + "\n"
+    rendered[OUT_DIR / "profiles.json"] = profiles_json.encode()
     profiles = interface["profiles"]
     assert isinstance(profiles, dict)
     return rendered, {
@@ -276,42 +275,179 @@ def render_projection() -> tuple[dict[Path, bytes], dict[str, int]]:
     }
 
 
-def orphaned_projection_dirs(rendered: dict[Path, bytes], out_dir: Path = OUT_DIR) -> list[Path]:
-    """Projection-owned skill dirs the current render no longer produces (e.g. after a rename).
-    Left behind, harnesses would keep loading the stale skills alongside the new ones."""
-    wanted = {path.parent.name for path in rendered if path.name == "SKILL.md"}
-    return sorted(
-        path for path in out_dir.iterdir()
-        if path.is_dir() and path.name.startswith(PROJECTION_DIR_PREFIXES) and path.name not in wanted
-    )
+def git(*args: str) -> bytes:
+    # Never authorize removal against a different repository or temporary index.
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"):
+        if key in os.environ:
+            raise ValueError(f"Git repository/index override {key}; retry outside the hook")
+    # No index refresh or lazy object downloads, including during --check.
+    command = ["git", "--literal-pathspecs", "--no-replace-objects",
+               "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", *args]
+    try:
+        return subprocess.check_output(
+            command, cwd=ROOT, stderr=subprocess.PIPE, timeout=10,
+            env=dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1"),
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        detail = str(exc)
+        if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+            detail = exc.stderr.decode(errors="replace").splitlines()[0]
+        raise ValueError(f"Git ownership evidence unavailable ({args[0]}): {detail}") from exc
+
+
+def head_blob(relative: str) -> bytes:
+    entry = git("ls-tree", "-z", "HEAD", "--", relative)
+    if not entry:
+        return b""
+    if not entry.startswith(b"100644 blob "):
+        raise ValueError(f"{relative}: not a regular Git-tracked projection at HEAD")
+    return entry.partition(b"\t")[0].split()[2]
+
+
+def require_pristine(path: Path, content: bytes | None) -> None:
+    """The committed profile proves membership; index and disk must still match HEAD."""
+    relative = str(path.relative_to(ROOT))
+    staged = git("ls-files", "--stage", "-z", "--", relative)
+    # Bootstrap an unborn repository only for missing files without staged work.
+    if content is None and not staged and not git("rev-parse", "--revs-only", "HEAD"):
+        return
+    oid = head_blob(relative)
+    expected = b"100644 " + oid + b" 0\t" + os.fsencode(relative) + b"\0" if oid else b""
+    if staged != expected:
+        raise ValueError("Git index differs from HEAD")
+    if content is None:
+        return
+    if not oid:
+        raise ValueError("not a regular Git-tracked projection at HEAD")
+    if git("cat-file", "blob", oid.decode()) != content:
+        raise ValueError("bytes differ from HEAD (modified or filtered)")
+    try:
+        profile = head_blob("skills/profiles.json")
+        if not profile:
+            raise ValueError("missing profile")
+        interface = json.loads(git("cat-file", "blob", profile.decode()))
+    except ValueError as exc:
+        raise ValueError(f"cannot read HEAD skills/profiles.json: {exc}") from exc
+    if validate_profile_interface(interface) or "ec-full" not in interface["profiles"]:
+        raise ValueError("invalid HEAD skills/profiles.json")
+    if path.name == "SKILL.md":
+        name = path.parent.name
+        if name not in interface["profiles"]["ec-full"]:
+            raise ValueError("not in HEAD ec-full")
+        if not content.startswith(f"---\nname: {name}\ndescription: ".encode()):
+            raise ValueError("missing generated skill header")
+
+
+def directory(path: Path) -> bool:
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(mode):
+        raise NotADirectoryError(f"{path.relative_to(ROOT)}: expected a directory, not a link or other object")
+    return True
+
+
+def preimage(path: Path, orphan: bool, problems: list[str]) -> bytes | None:
+    """Inspect parents before children; never traverse a linked output directory."""
+    if directory(OUT_DIR) and path.parent != OUT_DIR:
+        directory(path.parent)
+    if orphan and any(p != path for p in path.parent.iterdir()):
+        names = [str(p.relative_to(ROOT)) for p in sorted(path.parent.rglob("*")) if p != path]
+        problems.append("unexpected content: " + ", ".join(names))
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if orphan:
+            raise ValueError("missing generated SKILL.md") from None
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("not a single regular file")
+    if info.st_mode & 0o111:
+        raise ValueError("unexpected executable mode")
+    return path.read_bytes()
+
+
+def require_writable(path: Path, before: bytes | None, orphan: bool) -> None:
+    if orphan:
+        targets = (path.parent, OUT_DIR)  # unlink and rmdir respectively
+    elif before is None:
+        targets = (next(parent for parent in path.parents if parent.exists()),)
+    else:
+        targets = (path,)
+    for target in targets:
+        mode = os.W_OK | (os.X_OK if target != path else 0)
+        if not os.access(target, mode):
+            raise ValueError(f"{target.relative_to(ROOT)}: not writable")
+
+
+def inspect_projection(rendered: dict[Path, bytes]) -> tuple[dict[Path, bytes | None], list[str]]:
+    """Return old bytes for each change and all conflicts, before any mutation."""
+    changes: dict[Path, bytes | None] = {}
+    problems = []
+    targets = set(rendered)
+    if directory(OUT_DIR):
+        for entry in OUT_DIR.iterdir():
+            if entry.name.startswith(PROJECTION_DIR_PREFIXES):
+                targets.add(entry / "SKILL.md")
+    for path in sorted(targets):
+        orphan = path not in rendered
+        try:
+            before = preimage(path, orphan, problems)
+            if before != rendered.get(path):
+                require_writable(path, before, orphan)
+                require_pristine(path, before)
+                changes[path] = before
+        except (OSError, ValueError) as exc:
+            prefix = "" if isinstance(exc, NotADirectoryError) else f"{path.relative_to(ROOT)}: "
+            problems.append(f"{prefix}{exc}")
+    return changes, problems
 
 
 def generate() -> dict[str, object]:
     rendered, summary = render_projection()
-    for orphan in orphaned_projection_dirs(rendered):
-        shutil.rmtree(orphan)
-    for path, payload in rendered.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(payload)
+    changes, problems = inspect_projection(rendered)
+    if problems:
+        raise ValueError("\n".join(problems))
+    for path, before in changes.items():
+        orphan = path not in rendered
+        try:
+            require_pristine(path, before)
+        except ValueError as exc:
+            raise ValueError(f"{path.relative_to(ROOT)}: {exc}") from exc
+        # Re-read after the Git probes and immediately before mutation.
+        if preimage(path, orphan, problems) != before or problems:
+            problems.append(f"{path.relative_to(ROOT)}: changed during generation")
+            raise ValueError("; ".join(problems))
+        if orphan:
+            path.unlink()
+            path.parent.rmdir()  # A late arrival must survive, even if cleanup fails.
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("xb" if before is None else "wb") as stream:
+                stream.write(rendered[path])
+    remaining, problems = inspect_projection(rendered)
+    if remaining or problems:
+        details = [str(path.relative_to(ROOT)) for path in remaining] + problems
+        raise ValueError("projection changed during generation: " + "; ".join(details))
     return {**summary, "files": list(rendered)}
+
+
+REMEDY = "Preserve local work separately and resolve the listed conflicts before retrying."
 
 
 def check(fleet_root: Path | None = None) -> int:
     rendered, summary = render_projection()
+    changes, blocked = inspect_projection(rendered)
     problems = [
-        f"stale projection: {path.relative_to(ROOT)}"
-        for path, expected in rendered.items()
-        if not path.is_file() or path.read_bytes() != expected
+        f"stale projection: {path.relative_to(ROOT)}" if path in rendered else
+        f"orphaned projection: {path.parent.relative_to(ROOT)}" for path in changes
     ]
-    problems.extend(
-        f"orphaned projection: {path.relative_to(ROOT)}" for path in orphaned_projection_dirs(rendered)
-    )
-    second_render, _ = render_projection()
-    if rendered != second_render:
+    problems.extend(f"blocked: {reason}" for reason in blocked)
+    if rendered != render_projection()[0]:
         problems.append("nondeterministic projection output")
 
     interface = json.loads(rendered[OUT_DIR / "profiles.json"])
-    problems.extend(f"profile-interface: {p}" for p in validate_profile_interface(interface))
     warnings: list[str] = []
     if fleet_root is not None:
         fleet_problems, warnings = validate_fleet_references(fleet_root, interface)
@@ -321,6 +457,8 @@ def check(fleet_root: Path | None = None) -> int:
     if problems:
         for problem in problems:
             print(problem, file=sys.stderr)
+        if blocked:
+            print(REMEDY, file=sys.stderr)
         return 2
     fleet_note = f"; fleet={fleet_root}" if fleet_root is not None else ""
     print(
@@ -342,9 +480,14 @@ def main() -> None:
     args = parser.parse_args()
     if args.fleet_root is not None and not args.check:
         parser.error("--fleet-root requires --check")
-    if args.check:
-        raise SystemExit(check(args.fleet_root))
-    summary = generate()
+    try:
+        if args.check:
+            raise SystemExit(check(args.fleet_root))
+        summary = generate()
+    except (OSError, ValueError) as exc:
+        print(f"projection blocked: {exc}", file=sys.stderr)
+        print(REMEDY, file=sys.stderr)
+        raise SystemExit(2) from None
     print(
         f"projected {summary['skills']} skills "
         f"({summary['lanes']} lanes, {summary['disciplines']} disciplines) "
