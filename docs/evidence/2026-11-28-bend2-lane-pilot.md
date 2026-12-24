@@ -78,6 +78,32 @@ Owner promotion procedure: `docs/content-lifecycle.md#pilot-to-stable`
   `BendTorch/bend-lint.json`, `bend-kit/AGENTS.md`, `bend-cli/AGENTS.md`. GPU and benchmark numbers
   are reported as source-observed, not independently hardware-verified here.
 
+### Per-rule citations moved out of the lane doc (AK9524)
+
+The lane doc is projected into a skill that is cut at 12,000 bytes, and it had about 50 bytes
+left. These source citations were removed from `engineering-bend2.md` to free about 940 bytes. No
+rule text changed. The six source commits are listed under Sources above.
+
+- Never run unpinned `bend` from `PATH`: `bend-native` ADR-0004.
+- Lean `v4.34.0` via `elan`: `BendTorch/scripts/setup.sh`. `BEND_NO_TELEMETRY=1`: `BendTorch/Makefile`.
+- Read `bend guide` and `bend base <Name>` first: `bend-kit/AGENTS.md`, `bend-cli/AGENTS.md`.
+- No dot-directories in `.bend` imports: `paradee-bend` ADR-0002, `tools/deps.sh`.
+- `--publish` uploads only the entry file and its transitive imports: `BendTorch/CLAUDE.md`.
+- Isolated `@unsafe` proven bit-identical to the pure core: `BendTorch/CLAUDE.md`, `BendTorch/Makefile`.
+- Never weaken a law or widen a tolerance: `bend-cli/AGENTS.md`, `BendTorch/CLAUDE.md`.
+- Checking ladder by cost: `bend-cli/AGENTS.md`, `BendTorch/Makefile`, `bend-native/tools/pkg/prove.sh`.
+- Left-to-right termination examples: `BendTorch/CLAUDE.md`; helper order and no `@unsafe`
+  bypass: `bend-kit/AGENTS.md`, `bend-cli/AGENTS.md`.
+- Unspaced `1n+p` vs spaced `(a + b : T)`, the error decoder, eager call arguments,
+  `bun app.js -- <args>`: `bend-cli/AGENTS.md`. Explicit types: `bend-kit/AGENTS.md`.
+- `match` takes only a parameter or pattern variable; `ALeaf`/`ANode` matching copies halves:
+  `BendTorch/CLAUDE.md`.
+- `+RTS ... -RTS` and `--RTS`; tail loops under parallel lets: `BendTorch/CLAUDE.md`, `bend-cli/AGENTS.md`.
+- Per-def C/JS selection: `bend2/comp.ts:2667`. Linker and `dlopen`: `bend2/main.ts:482-514`.
+- GPU `!` bangs by backend: `bend2/main.ts:493-514`, `BendTorch/CLAUDE.md`.
+- `String` has one cell per `Char`: `base.bend:73`. C effects `~100x` faster on byte loops:
+  `bend-kit/AGENTS.md:50`.
+
 ## Executed CPU verification ledger (2026-11-28, workstation scratch probes)
 
 Executed under `/data/ai-society-scratch/` against `bun 1.4.4`, `bend 2.0.40`
