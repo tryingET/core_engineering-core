@@ -376,7 +376,7 @@ class CliTests(unittest.TestCase):
         self.assertFalse((REPO_ROOT / "src" / "tech_stack_core").exists())
 
     def test_version_matches_current_release(self) -> None:
-        self.assertEqual(__version__, "0.13.0")
+        self.assertEqual(__version__, "0.14.0")
 
     def test_self_adoption_uses_current_portable_immutable_release(self) -> None:
         commit = "3a76ad020230ca025ac9707ba850271e10a519f3"

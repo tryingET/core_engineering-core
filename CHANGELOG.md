@@ -7,7 +7,7 @@ type: "release-history"
 
 # Changelog
 
-## [Unreleased]
+## [0.14.0] - 2026-12-24
 
 ### Changed
 
