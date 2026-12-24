@@ -83,9 +83,9 @@ engineering-core migrate --repo . --remove-legacy --apply
 `engineering-core pin` moves an adopted repository to another release and changes nothing else: `ref`, `release_pin`, `repository`, the `--from` source of every engineering-core command in the policy, and, in `docs/engineering.local.md`, those sources plus the old commit and the old tag on the release-pin line. Key order, formatting, other keys and hand-written text stay as they were. It is a dry run until `--apply`, and it writes no adoption journal (the change is a plain diff to commit). Pass the release tag and the commit it names; the commit can't be derived offline:
 
 ```bash
-git ls-remote https://github.com/tryingET/core_engineering-core.git 'refs/tags/v0.13.0^{}'
-engineering-core pin --repo . --ref v0.13.0 --ref-commit <sha from the line above>
-engineering-core pin --repo . --ref v0.13.0 --ref-commit <sha> --apply
+git ls-remote https://github.com/tryingET/core_engineering-core.git 'refs/tags/v0.14.0^{}'
+engineering-core pin --repo . --ref v0.14.0 --ref-commit <sha from the line above>
+engineering-core pin --repo . --ref v0.14.0 --ref-commit <sha> --apply
 ```
 
 A `ref` that is a raw 40-character commit stays one (some repos' validators require that shape), and a workspace-local source (`git+file`, a checkout path) becomes the portable GitHub source. If an old pin value is also used by an unrelated key, the plan refuses with a conflict instead of guessing.
@@ -182,19 +182,19 @@ These commands use only explicit owner inputs. They do not discover AK tasks, in
 
 For skill-method adoption, also see the distinct source and recipient revision requirements below; a method pin is not an engineering-core release pin.
 
-For released adoption, prefer an immutable remote commit coordinate over a workspace path or `git+file` URL. The v0.13.0 release resolves to `3a76ad020230ca025ac9707ba850271e10a519f3`:
+For released adoption, prefer an immutable remote commit coordinate over a workspace path or `git+file` URL. The v0.14.0 release resolves to `4462b5799a33f2f8f808b41dca9246e468b99a7e`:
 
 ```json
 {
   "engineering_core": {
     "repository": "https://github.com/tryingET/core_engineering-core.git",
-    "ref": "v0.13.0",
-    "command": "uv tool -n run --from 'git+https://github.com/tryingET/core_engineering-core.git@3a76ad020230ca025ac9707ba850271e10a519f3' engineering-core show <lane>",
+    "ref": "v0.14.0",
+    "command": "uv tool -n run --from 'git+https://github.com/tryingET/core_engineering-core.git@4462b5799a33f2f8f808b41dca9246e468b99a7e' engineering-core show <lane>",
     "release_pin": {
       "kind": "git-commit",
-      "ref": "v0.13.0",
-      "resolved_commit": "3a76ad020230ca025ac9707ba850271e10a519f3",
-      "source": "git+https://github.com/tryingET/core_engineering-core.git@3a76ad020230ca025ac9707ba850271e10a519f3"
+      "ref": "v0.14.0",
+      "resolved_commit": "4462b5799a33f2f8f808b41dca9246e468b99a7e",
+      "source": "git+https://github.com/tryingET/core_engineering-core.git@4462b5799a33f2f8f808b41dca9246e468b99a7e"
     }
   }
 }
