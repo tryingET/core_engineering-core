@@ -124,7 +124,7 @@ def _render_doc(text: str, source: str, ref: str, commit: str, old_commits: set[
 def plan_pin(repo_root: Path, *, ref: str, ref_commit: str) -> AdoptionPlan:
     repo_root = validate_repository_argument(repo_root)
     if not ref or not ref.strip():
-        raise ValueError("--ref must name the release tag, for example v0.12.1")
+        raise ValueError("--ref must name the release tag, for example v0.13.0")
     if not _SHA40.fullmatch(ref_commit):
         raise ValueError("--ref-commit must be a full 40-character lowercase commit SHA")
     policy_path = repo_root / ENGINEERING_POLICY

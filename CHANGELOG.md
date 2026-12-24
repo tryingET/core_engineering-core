@@ -15,6 +15,11 @@ type: "release-history"
 - The Python lane now requires Python 3.14 or newer and verifies 3.14.x. The engineering-core CLI still supports Python 3.13.
 - The `bend2` pilot lane doc is about 940 bytes shorter, so its projected skill has room before the 12,000-byte cut (AK9524). Only per-rule source citations moved, to `docs/evidence/2026-11-28-bend2-lane-pilot.md`; no rule changed.
 
+### Fixed
+
+- Regenerating the projected skills no longer overwrites or deletes work it cannot prove it owns (AK10002). `scripts/build_skill_projection.py` checks every output before it writes anything. It replaces or removes a file only when that file is a plain, committed, unmodified file. Otherwise it names each conflict and changes nothing.
+- `scripts/sync-skill-assets.py` writes again (AK9432). Without `--check` it had only checked and written nothing. It now checks the packaged skill copy and the projection together before writing either. `--check` stays read-only and exits 1 on drift or conflicts; a refused sync exits 2 and writes nothing.
+
 ## [0.13.0] - 2026-11-28
 
 ### Added

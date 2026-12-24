@@ -260,7 +260,7 @@ engineering-core scan-adoption \
 - Validate this checkout: `uv tool run --from . engineering-core check-self --repo-root .`
 - Plan safe adoption: `uv tool run --from . engineering-core init --repo /path/to/repo --profile service-api --format json --prefer-repo`
 - Plan legacy migration: `uv tool run --from . engineering-core migrate --repo /path/to/repo --remove-legacy --format json --prefer-repo`
-- Plan a release-pin move: `uv tool run --from . engineering-core pin --repo /path/to/repo --ref v0.12.1 --ref-commit <sha>`
+- Plan a release-pin move: `uv tool run --from . engineering-core pin --repo /path/to/repo --ref v0.13.0 --ref-commit <sha>`
 - Print catalog JSON: `uv tool run --from . engineering-core catalog --pretty --prefer-repo`
 - Print discipline overview: `uv tool run --from . engineering-core overview --prefer-repo` or `uv tool run --from . engineering-core show-discipline README --prefer-repo`
 - Print a template: `uv tool run --from . engineering-core show-template validation-tier-map --prefer-repo`

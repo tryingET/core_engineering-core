@@ -51,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Move the engineering-core release pin only (ref, release_pin, repository, --from sources, pin lines)",
     )
     pin_cmd.add_argument("--repo", default=".")
-    pin_cmd.add_argument("--ref", required=True, help="Release tag to pin, for example v0.12.1")
+    pin_cmd.add_argument("--ref", required=True, help="Release tag to pin, for example v0.13.0")
     pin_cmd.add_argument("--ref-commit", required=True, help="Full commit SHA the tag names (git ls-remote ... 'refs/tags/<tag>^{}')")
     pin_cmd.add_argument("--apply", action="store_true", help="Write changes; default is dry-run")
     pin_cmd.add_argument("--format", choices=("human", "json"), default="human")
